@@ -1,0 +1,425 @@
+import "./config";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+
+// === Phase 1 + Phase 2 (mouth-from-audio) rebuild. ===
+
+const diagEl = document.createElement("div");
+diagEl.style.cssText = "position:fixed;top:8px;left:8px;color:#4fe3ff;font:11px ui-monospace,monospace;opacity:0.9;pointer-events:none;white-space:pre;z-index:9999;";
+document.body.appendChild(diagEl);
+const diag: Record<string, string | number> = { phase: "boot" };
+function updateDiag() {
+  diagEl.textContent = Object.entries(diag).map(([k, v]) => `${k}: ${v}`).join("\n");
+}
+window.addEventListener("error", (e) => { diag.err = (e.error && e.error.message) || e.message; updateDiag(); });
+window.addEventListener("unhandledrejection", (e) => { diag.rej = String(e.reason?.message ?? e.reason); updateDiag(); });
+
+async function run() {
+  const canvas = document.createElement("canvas");
+  canvas.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;display:block;";
+  document.body.appendChild(canvas);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const w0 = window.innerWidth, h0 = window.innerHeight;
+  renderer.setSize(w0, h0, false);
+  renderer.setClearColor(0x000000, 1);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(50, w0 / h0, 0.01, 10);
+  camera.position.set(0, 0, 1.2);
+  camera.lookAt(0, 0, 0);
+
+  diag.phase = "loading head"; updateDiag();
+
+  // --- Head load (KTX2 + Meshopt; basis transcoder served locally) ---
+  const ktx2 = new KTX2Loader().setTranscoderPath("/basis/").detectSupport(renderer);
+  const loader = new GLTFLoader();
+  loader.setKTX2Loader(ktx2);
+  loader.setMeshoptDecoder(MeshoptDecoder);
+
+  let face: THREE.Mesh | null = null;
+  let headRoot: THREE.Object3D | null = null;
+  const morphDict: Record<string, number> = {};
+  let points: THREE.Points | null = null;
+
+  try {
+    const gltf = await loader.loadAsync("/models/facecap.glb");
+    headRoot = gltf.scene;
+
+    // Pick the face (largest mesh with morph targets). Drop everything else.
+    let bestVerts = -1;
+    const all: THREE.Mesh[] = [];
+    headRoot.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        const m = o as THREE.Mesh;
+        all.push(m);
+        const v = m.geometry?.attributes?.position?.count ?? 0;
+        if (v > bestVerts && m.morphTargetDictionary) { bestVerts = v; face = m; }
+      }
+    });
+    for (const m of all) {
+      if (m === face) continue;
+      m.visible = false;
+      m.parent?.remove(m);
+      m.geometry?.dispose?.();
+    }
+
+    const faceMesh = face as THREE.Mesh | null;
+    if (!faceMesh) throw new Error("no face mesh with morph targets");
+
+    // Black opaque shell so anything inside the head is occluded.
+    faceMesh.material = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      side: THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+
+    // Cyan particle cloud that shares the face's geometry so it inherits
+    // GPU morph animation automatically — no CPU morph loop needed.
+    const pointsGeo = faceMesh.geometry;
+    const pointsMat = new THREE.PointsMaterial({
+      color: 0x4fe3ff,
+      size: 2.0,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    points = new THREE.Points(pointsGeo, pointsMat);
+    // morphAttributes live on the geometry; three.js auto-enables
+    // morphTargets on PointsMaterial when they exist.
+    (points as any).morphTargetDictionary = faceMesh.morphTargetDictionary;
+    (points as any).morphTargetInfluences = faceMesh.morphTargetInfluences;
+    faceMesh.add(points);
+
+    // Morph dict (strip the blendShape1. prefix facecap uses).
+    for (const [name, idx] of Object.entries(faceMesh.morphTargetDictionary!)) {
+      morphDict[name.replace(/^blendShape1\./, "")] = idx as number;
+    }
+
+    // Auto-fit: measure bbox, scale to ~1.1 m tall, recenter at origin.
+    const box = new THREE.Box3().setFromObject(headRoot);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    const s = 1.1 / Math.max(size.y, 1e-4);
+    headRoot.scale.setScalar(s);
+    headRoot.position.copy(center).multiplyScalar(-s);
+    scene.add(headRoot);
+
+    diag.phase = "running";
+    diag.scale = s.toFixed(3);
+    diag.morphs = Object.keys(morphDict).length;
+  } catch (err) {
+    diag.phase = "head failed";
+    diag.err = (err as Error).message;
+  }
+  diag.w = w0; diag.h = h0; diag.dpr = window.devicePixelRatio;
+  updateDiag();
+
+  // --- Audio-driven mouth ---
+  const audioCtx = new AudioContext();
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 1024;
+  analyser.smoothingTimeConstant = 0.55;
+  analyser.connect(audioCtx.destination);
+  const tdata = new Uint8Array(new ArrayBuffer(analyser.fftSize));
+  const fdata = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+  let currentSource: AudioBufferSourceNode | null = null;
+  let speaking = false;
+  let lastPhrase = "Hello, I'm Gideon. I'm made of light.";
+  let streamedSources: AudioBufferSourceNode[] = [];
+  let streamAbort: AbortController | null = null;
+
+  function setMorph(name: string, v: number) {
+    if (!face) return;
+    const i = morphDict[name];
+    if (i === undefined) return;
+    face.morphTargetInfluences![i] = Math.max(0, Math.min(1, v));
+  }
+
+  let jawS = 0, funS = 0, pucS = 0, smiS = 0;
+  function driveMouth() {
+    analyser.getByteTimeDomainData(tdata);
+    analyser.getByteFrequencyData(fdata);
+    let sumSq = 0;
+    for (let i = 0; i < tdata.length; i++) { const v = (tdata[i] - 128) / 128; sumSq += v * v; }
+    const rms = Math.sqrt(sumSq / tdata.length);
+    const binHz = audioCtx.sampleRate / analyser.fftSize;
+    const binFor = (hz: number) => Math.min(fdata.length - 1, Math.max(0, Math.floor(hz / binHz)));
+    const avg = (a: number, b: number) => {
+      let s = 0; for (let i = a; i < b; i++) s += fdata[i]; return s / Math.max((b - a) * 255, 1);
+    };
+    const lo = avg(binFor(80), binFor(500));
+    const mi = avg(binFor(500), binFor(2000));
+    const hi = avg(binFor(2000), binFor(4000));
+    const tj = Math.min(0.9, rms * 4.5);
+    const tf = Math.min(0.7, lo * 1.4);
+    const tp = Math.min(0.6, mi * 1.2);
+    const ts = Math.min(0.6, hi * 1.5);
+    const ease = (p: number, n: number) => p + (n - p) * (n > p ? 0.55 : 0.17);
+    jawS = ease(jawS, tj); funS = ease(funS, tf); pucS = ease(pucS, tp); smiS = ease(smiS, ts);
+    setMorph("jawOpen", jawS);
+    setMorph("mouthFunnel", funS);
+    setMorph("mouthPucker", pucS);
+    setMorph("mouthSmileLeft", smiS);
+    setMorph("mouthSmileRight", smiS);
+  }
+  function resetMouth() {
+    jawS = funS = pucS = smiS = 0;
+    for (const n of ["jawOpen", "mouthFunnel", "mouthPucker", "mouthSmileLeft", "mouthSmileRight"]) setMorph(n, 0);
+  }
+
+  async function speak(text: string) {
+    if (currentSource) { try { currentSource.stop(); } catch {} currentSource = null; }
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+    const t0 = performance.now();
+    const res = await fetch("/api/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }),
+    });
+    if (!res.ok) throw new Error(`tts http ${res.status}`);
+    const buf = await audioCtx.decodeAudioData(await res.arrayBuffer());
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    src.connect(analyser);
+    src.onended = () => { if (currentSource === src) { currentSource = null; speaking = false; resetMouth(); } };
+    currentSource = src;
+    speaking = true;
+    src.start();
+    diag.lastTts = `${Math.round(performance.now() - t0)} ms`;
+    updateDiag();
+  }
+  function stopSpeech() {
+    if (currentSource) { try { currentSource.stop(); } catch {} currentSource = null; }
+    for (const s of streamedSources) { try { s.stop(); } catch {} }
+    streamedSources = [];
+    if (streamAbort) { streamAbort.abort(); streamAbort = null; }
+    speaking = false;
+    resetMouth();
+  }
+
+  /**
+   * Stream reply audio from /api/converse. Each framed MP3 is decoded and
+   * scheduled gapless on the audio timeline, so the head starts talking
+   * before the LLM has finished generating.
+   */
+  async function streamConverse(text: string): Promise<void> {
+    if (currentSource) { try { currentSource.stop(); } catch {} currentSource = null; }
+    streamedSources = [];
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+
+    streamAbort = new AbortController();
+    const res = await fetch("/api/converse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal: streamAbort.signal,
+    });
+    if (!res.ok || !res.body) throw new Error(`converse http ${res.status}`);
+
+    speaking = true;
+    const reader = res.body.getReader();
+    let leftover = new Uint8Array(0);
+    let nextStart = audioCtx.currentTime + 0.05;
+    let scheduled = 0;
+    let firstAudioAt = 0;
+
+    const scheduleEndWatcher = () => {
+      // Flip speaking=false once the last-scheduled source has finished.
+      if (streamedSources.length === 0) return;
+      const last = streamedSources[streamedSources.length - 1];
+      last.onended = () => {
+        if (streamedSources[streamedSources.length - 1] === last) {
+          speaking = false;
+          resetMouth();
+          streamedSources = [];
+        }
+      };
+    };
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // Accumulate + parse framed chunks.
+      const merged = new Uint8Array(leftover.length + value.length);
+      merged.set(leftover); merged.set(value, leftover.length);
+      let off = 0;
+      while (merged.length - off >= 4) {
+        const len = new DataView(merged.buffer, merged.byteOffset + off, 4).getUint32(0, false);
+        if (len === 0) { // end marker
+          off += 4;
+          continue;
+        }
+        if (merged.length - off - 4 < len) break;
+        const mp3 = merged.slice(off + 4, off + 4 + len);
+        off += 4 + len;
+        try {
+          const audioBuf = await audioCtx.decodeAudioData(mp3.slice().buffer);
+          const src = audioCtx.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(analyser);
+          const startAt = Math.max(nextStart, audioCtx.currentTime + 0.02);
+          src.start(startAt);
+          nextStart = startAt + audioBuf.duration;
+          streamedSources.push(src);
+          scheduled++;
+          if (!firstAudioAt) {
+            firstAudioAt = performance.now();
+            diag.firstAudio = `${Math.round(firstAudioAt - (window as any).__ttsStart)} ms`;
+            updateDiag();
+          }
+          scheduleEndWatcher();
+        } catch (err) {
+          console.warn("decode failed", err);
+        }
+      }
+      leftover = merged.slice(off);
+    }
+    diag.sentences = scheduled;
+    updateDiag();
+  }
+
+  // --- Push-to-talk (spacebar) ---
+  let recorder: MediaRecorder | null = null;
+  let chunks: Blob[] = [];
+  let micStream: MediaStream | null = null;
+  let spaceHeld = false;
+  let captureStart = 0;
+
+  async function ensureMic(): Promise<MediaStream> {
+    if (micStream) return micStream;
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    return micStream;
+  }
+
+  // Wrapped in an object so the inner promise isn't flattened by `await`.
+  async function beginRecording(): Promise<{ wait: Promise<Blob> }> {
+    const stream = await ensureMic();
+    chunks = [];
+    recorder = new MediaRecorder(stream, { mimeType: "audio/webm;codecs=opus" });
+    recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+    const wait = new Promise<Blob>((resolve) => {
+      recorder!.onstop = () => resolve(new Blob(chunks, { type: "audio/webm" }));
+    });
+    captureStart = performance.now();
+    recorder.start();
+    diag.ptt = "recording"; updateDiag();
+    return { wait };
+  }
+
+  async function finishRecording(wait: Promise<Blob>): Promise<Blob> {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    return wait;
+  }
+
+  async function sendTurn(audio: Blob) {
+    const captureMs = Math.round(performance.now() - captureStart);
+    const fd = new FormData();
+    fd.append("audio", audio, "clip.webm");
+
+    diag.ptt = "transcribing"; updateDiag();
+    const sttT = performance.now();
+    const sttRes = await fetch("/api/stt", { method: "POST", body: fd });
+    if (!sttRes.ok) throw new Error(`stt http ${sttRes.status}`);
+    const { text } = await sttRes.json() as { text: string };
+    const sttMs = Math.round(performance.now() - sttT);
+    diag.heard = text.slice(0, 60);
+
+    if (!text.trim()) { diag.ptt = "heard nothing"; updateDiag(); return; }
+
+    diag.ptt = "thinking+speaking"; updateDiag();
+    const convT = performance.now();
+    (window as any).__ttsStart = convT;
+    await streamConverse(text);
+    const convMs = Math.round(performance.now() - convT);
+
+    diag.ptt = "idle";
+    diag.latency = `cap ${captureMs} · stt ${sttMs} · converse ${convMs}`;
+    updateDiag();
+    console.table({ capture: captureMs, stt: sttMs, converse: convMs });
+  }
+
+  let pttPromise: Promise<Blob> | null = null;
+  window.addEventListener("keydown", async (e) => {
+    if (e.code === "Space" && !e.repeat) {
+      e.preventDefault();
+      // Space interrupts in-flight speech first.
+      if (speaking) { stopSpeech(); diag.ptt = "interrupted"; updateDiag(); return; }
+      if (spaceHeld) return;
+      spaceHeld = true;
+      try { pttPromise = (await beginRecording()).wait; }
+      catch (err) { diag.err = (err as Error).message; updateDiag(); spaceHeld = false; }
+    }
+    if (e.key === "t") {
+      const text = prompt("say:", lastPhrase);
+      if (!text) return;
+      lastPhrase = text;
+      try { await speak(text); } catch (err) { diag.err = (err as Error).message; updateDiag(); }
+    } else if (e.key === "p") {
+      try { await speak(lastPhrase); } catch (err) { diag.err = (err as Error).message; updateDiag(); }
+    } else if (e.key === "s") {
+      stopSpeech();
+    } else if (e.key === "r") {
+      try {
+        const r = await fetch("/api/reset", { method: "POST" });
+        const j = await r.json();
+        diag.ptt = `history cleared (${j.cleared})`;
+        updateDiag();
+      } catch (err) { diag.err = (err as Error).message; updateDiag(); }
+    }
+  });
+
+  window.addEventListener("keyup", async (e) => {
+    if (e.code !== "Space" || !spaceHeld) return;
+    e.preventDefault();
+    spaceHeld = false;
+    if (!pttPromise || !recorder) return;
+    try {
+      const blob = await finishRecording(pttPromise);
+      pttPromise = null;
+      await sendTurn(blob);
+    } catch (err) {
+      diag.ptt = "error";
+      diag.err = (err as Error).message;
+      updateDiag();
+    }
+  });
+
+  // --- Render loop ---
+  let frames = 0;
+  const t0 = performance.now();
+  function loop() {
+    const t = (performance.now() - t0) / 1000;
+    if (headRoot) headRoot.rotation.y = Math.sin(t * 0.4) * 0.15;
+    if (face) {
+      // Idle: eye blinks only. No idle jaw — mouth reserved for audio.
+      const infs = face.morphTargetInfluences!;
+      const bL = morphDict["eyeBlinkLeft"], bR = morphDict["eyeBlinkRight"];
+      const blink = (Math.sin(t * 0.9) > 0.985) ? 1 : 0;
+      if (bL !== undefined) infs[bL] = blink;
+      if (bR !== undefined) infs[bR] = blink;
+      if (speaking) driveMouth();
+    }
+    renderer.render(scene, camera);
+    frames++;
+    if (frames % 60 === 0) { diag.frames = frames; updateDiag(); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  window.addEventListener("resize", () => {
+    const W = window.innerWidth, H = window.innerHeight;
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    diag.w = W; diag.h = H; updateDiag();
+  });
+
+  (window as any).__gideon = { scene, camera, renderer, face, points, morphDict, speak, stopSpeech };
+}
+
+run();

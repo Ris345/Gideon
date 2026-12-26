@@ -1,0 +1,21 @@
+{
+  "name": "head-machine",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n front,back -c cyan,magenta \"npm --workspace frontend run dev\" \"npm --workspace backend run dev\"",
+    "assets": "node scripts/fetch-assets.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true
+  }
+}
