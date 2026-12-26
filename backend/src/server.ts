@@ -7,6 +7,7 @@ import { stt } from "./routes/stt.js";
 import { chat } from "./routes/chat.js";
 import { converse } from "./routes/converse.js";
 import { resetHistory } from "./routes/reset.js";
+import { usage } from "./routes/usage.js";
 
 const app = express();
 app.use(cors({ origin: ["http://localhost:5173"] }));
@@ -23,6 +24,7 @@ app.post("/api/stt", upload.single("audio"), stt);
 app.post("/api/chat", chat);
 app.post("/api/converse", converse);
 app.post("/api/reset", resetHistory);
+app.get("/api/usage", usage);
 
 app.listen(config.port, () => {
   console.log(`[backend] http://localhost:${config.port}`);

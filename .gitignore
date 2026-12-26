@@ -10,3 +10,5 @@ dist
 frontend/public/models/*.glb
 frontend/public/models/*.task
 frontend/public/basis/
+
+backend/.gideon-history.json

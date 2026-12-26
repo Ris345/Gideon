@@ -3,11 +3,8 @@ import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
 import { openai } from "../clients/openai.js";
 import { appendTurn, getHistory } from "../conversation.js";
-
-const SYSTEM =
-  "You are Gideon, a glowing holographic head. You talk with the user in a natural, " +
-  "ongoing conversation — remember what was said earlier and refer back to it when relevant. " +
-  "Reply in 1-2 short, conversational sentences. No lists, no markdown, no stage directions.";
+import { recordLlm, recordTts } from "../usage.js";
+import { SYSTEM_PROMPT } from "../persona.js";
 
 /**
  * POST /api/converse { text }
@@ -39,6 +36,7 @@ export async function converse(req: Request, res: Response) {
     len.writeUInt32BE(buf.length, 0);
     res.write(len);
     res.write(buf);
+    recordTts(sentence.length);
   }
 
   const ends = Buffer.alloc(4);
@@ -52,7 +50,7 @@ export async function converse(req: Request, res: Response) {
     const stream = anthropic().messages.stream({
       model: config.claudeModel,
       max_tokens: 120,
-      system: SYSTEM,
+      system: SYSTEM_PROMPT,
       messages: getHistory(),
     });
 
@@ -89,6 +87,14 @@ export async function converse(req: Request, res: Response) {
     await Promise.all(pending);
     // Persist the assistant's turn so the next request has it in context.
     appendTurn("assistant", fullReply);
+
+    // Record token usage from Claude's final message.
+    try {
+      const finalMsg = await stream.finalMessage();
+      if (finalMsg?.usage) {
+        recordLlm(finalMsg.usage.input_tokens, finalMsg.usage.output_tokens);
+      }
+    } catch {}
 
     res.write(ends);
     res.end();

@@ -1,10 +1,7 @@
 import type { Request, Response } from "express";
 import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
-
-const SYSTEM =
-  "You are Gideon, a glowing holographic head. Reply in 1-2 short, conversational sentences. " +
-  "No lists, no markdown, no stage directions.";
+import { SYSTEM_PROMPT } from "../persona.js";
 
 export async function chat(req: Request, res: Response) {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
@@ -15,7 +12,7 @@ export async function chat(req: Request, res: Response) {
     const msg = await anthropic().messages.create({
       model: config.claudeModel,
       max_tokens: 160,
-      system: SYSTEM,
+      system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: text }],
     });
     const reply = msg.content

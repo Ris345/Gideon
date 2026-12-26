@@ -1,24 +1,45 @@
 /**
- * In-memory conversation history for Gideon.
+ * Conversation history for Gideon.
  *
- * Single-user prototype: one global rolling window. Clears on backend restart.
- * The window caps at MAX_TURNS user/assistant pairs so token cost stays bounded
- * over long chats — the oldest turns drop off the front.
+ * Persisted to disk as JSON so it survives backend restarts (critical during
+ * `tsx watch` dev, when every source edit reloads the process).
+ * Single-user prototype: one global rolling window.
  */
+
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 export type Role = "user" | "assistant";
 export interface Turn { role: Role; content: string }
 
 const MAX_TURNS = 20;           // user/assistant pairs
 const MAX_CHARS_PER_TURN = 4000;
+const STORE_PATH = resolve(process.cwd(), ".gideon-history.json");
 
-const history: Turn[] = [];
+function load(): Turn[] {
+  if (!existsSync(STORE_PATH)) return [];
+  try {
+    const raw = JSON.parse(readFileSync(STORE_PATH, "utf8"));
+    return Array.isArray(raw) ? raw.filter(isTurn) : [];
+  } catch { return []; }
+}
+function isTurn(x: unknown): x is Turn {
+  return !!x && typeof x === "object" && (x as Turn).role !== undefined && typeof (x as Turn).content === "string";
+}
+function persist() {
+  try { writeFileSync(STORE_PATH, JSON.stringify(history, null, 2)); }
+  catch (err) { console.warn("[conversation] persist failed:", err); }
+}
+
+const history: Turn[] = load();
+console.log(`[conversation] loaded ${history.length} turns from ${STORE_PATH}`);
 
 export function appendTurn(role: Role, content: string) {
   const trimmed = content.slice(0, MAX_CHARS_PER_TURN).trim();
   if (!trimmed) return;
   history.push({ role, content: trimmed });
   while (history.length > MAX_TURNS * 2) history.shift();
+  persist();
 }
 
 export function getHistory(): Turn[] {
@@ -27,6 +48,7 @@ export function getHistory(): Turn[] {
 
 export function reset() {
   history.length = 0;
+  persist();
 }
 
 export function size() {

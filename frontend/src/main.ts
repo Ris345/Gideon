@@ -342,6 +342,12 @@ async function run() {
     diag.latency = `cap ${captureMs} · stt ${sttMs} · converse ${convMs}`;
     updateDiag();
     console.table({ capture: captureMs, stt: sttMs, converse: convMs });
+
+    try {
+      const u = await (await fetch("/api/usage")).json();
+      diag.cost = `$${u.totalCost} · ${u.turns}t · in ${u.llm.inputTokens} out ${u.llm.outputTokens}`;
+      updateDiag();
+    } catch {}
   }
 
   let pttPromise: Promise<Blob> | null = null;
