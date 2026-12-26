@@ -1,0 +1,115 @@
+/**
+ * MCP (Model Context Protocol) client manager.
+ *
+ * Reads backend/mcp.servers.json, spawns each declared server as a stdio
+ * subprocess, lists its tools, and exposes them alongside our local tools.
+ * Tool names are namespaced `mcp__<serverName>__<originalName>` so collisions
+ * between servers never happen and routing is a simple prefix check.
+ *
+ * On boot failure of any single server we log + continue — a flaky npm package
+ * shouldn't take Gideon down.
+ */
+
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+interface ServerConfig {
+  command: string;
+  args?: string[];
+  env?: Record<string, string>;
+  description?: string;
+}
+interface McpConfigFile {
+  servers?: Record<string, ServerConfig>;
+}
+
+interface Registered {
+  client: Client;
+  serverName: string;
+  originalName: string;
+}
+
+const CONFIG_PATH = resolve(process.cwd(), "mcp.servers.json");
+const toolRegistry = new Map<string, Registered>();
+const toolSpecs: Array<{
+  name: string;
+  description: string;
+  input_schema: { type: "object"; properties: Record<string, unknown>; required?: string[] };
+}> = [];
+let initialized = false;
+
+const PREFIX = "mcp__";
+
+export async function initMcp(): Promise<void> {
+  if (initialized) return;
+  initialized = true;
+  if (!existsSync(CONFIG_PATH)) {
+    console.log(`[mcp] no mcp.servers.json at ${CONFIG_PATH} — skipping`);
+    return;
+  }
+  let cfg: McpConfigFile;
+  try { cfg = JSON.parse(readFileSync(CONFIG_PATH, "utf8")); }
+  catch (err) { console.error(`[mcp] failed to parse ${CONFIG_PATH}:`, err); return; }
+
+  const servers = cfg.servers ?? {};
+  await Promise.all(Object.entries(servers).map(async ([name, server]) => {
+    try {
+      await spawnServer(name, server);
+    } catch (err) {
+      console.error(`[mcp] failed to start server "${name}":`, (err as Error).message);
+    }
+  }));
+
+  console.log(`[mcp] ready — ${toolSpecs.length} tools from ${Object.keys(servers).length} server(s)`);
+}
+
+async function spawnServer(serverName: string, s: ServerConfig) {
+  const transport = new StdioClientTransport({
+    command: s.command,
+    args: s.args ?? [],
+    env: { ...process.env, ...(s.env ?? {}) } as Record<string, string>,
+  });
+  const client = new Client({ name: `gideon-${serverName}`, version: "0.0.0" }, { capabilities: {} });
+  await client.connect(transport);
+
+  const listed = await client.listTools();
+  for (const t of listed.tools) {
+    const wrappedName = `${PREFIX}${serverName}__${t.name}`;
+    toolRegistry.set(wrappedName, { client, serverName, originalName: t.name });
+    toolSpecs.push({
+      name: wrappedName,
+      description: `[${serverName}] ${t.description ?? ""}`.trim(),
+      input_schema: (t.inputSchema as { type: "object"; properties: Record<string, unknown>; required?: string[] }) ?? {
+        type: "object", properties: {},
+      },
+    });
+  }
+  console.log(`[mcp] ${serverName}: ${listed.tools.length} tool(s)`);
+}
+
+export function getMcpToolSpecs() {
+  return toolSpecs;
+}
+
+export function isMcpTool(name: string): boolean {
+  return name.startsWith(PREFIX);
+}
+
+export async function callMcpTool(name: string, input: Record<string, unknown>): Promise<string> {
+  const reg = toolRegistry.get(name);
+  if (!reg) return JSON.stringify({ error: `no mcp tool registered: ${name}` });
+  try {
+    const result = await reg.client.callTool({ name: reg.originalName, arguments: input });
+    // MCP results come back as an array of content blocks; stringify text blocks.
+    const content = Array.isArray(result.content) ? result.content : [];
+    const text = content
+      .filter((c): c is { type: "text"; text: string } => c.type === "text")
+      .map((c) => c.text)
+      .join("\n");
+    return text || JSON.stringify(result);
+  } catch (err) {
+    return JSON.stringify({ error: (err as Error).message });
+  }
+}

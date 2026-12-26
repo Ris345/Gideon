@@ -12,7 +12,7 @@ export const config = {
   anthropicKey: process.env.ANTHROPIC_API_KEY ?? "",
   claudeModel: "claude-haiku-4-5",
   ttsModel: "gpt-4o-mini-tts",
-  ttsVoice: "alloy",
+  ttsVoice: "shimmer",
   sttModel: "whisper-1",
   // In phase 0 we don't need keys yet; later phases will call req() per-route.
   require: req,

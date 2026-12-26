@@ -2,27 +2,38 @@ import type { Request, Response } from "express";
 import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
 import { openai } from "../clients/openai.js";
-import { appendTurn, getHistory } from "../conversation.js";
+import { appendTurn, getHistory, type Turn } from "../conversation.js";
 import { recordLlm, recordTts } from "../usage.js";
 import { SYSTEM_PROMPT } from "../persona.js";
+import { getAllTools, runTool } from "../tools/index.js";
+import { setUserContext } from "../context.js";
+import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 
 /**
- * POST /api/converse { text }
+ * POST /api/converse { text, image? }
  *
- * Streams Claude's reply sentence-by-sentence, TTS'ing each sentence as it
- * completes and shipping the MP3 back on a length-prefixed binary stream so
- * the browser can start playback before the LLM has finished generating.
+ * Runs the full agentic loop (Claude → tools → Claude → ...) while streaming
+ * TTS sentence-by-sentence back to the browser as length-prefixed MP3 frames.
  *
  * Wire format: repeated { uint32 BE length, length bytes mp3 } frames,
  *              terminated by a zero-length frame.
  */
 export async function converse(req: Request, res: Response) {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  const image = typeof req.body?.image === "string" ? req.body.image : "";
+  const loc = req.body?.location;
+  const userLocation = (loc && typeof loc.lat === "number" && typeof loc.lng === "number")
+    ? { lat: loc.lat as number, lng: loc.lng as number }
+    : null;
   if (!text) { res.status(400).json({ error: "text required" }); return; }
 
   res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Cache-Control", "no-store");
   res.flushHeaders?.();
+
+  // ---- Sentence buffer shared across inner LLM calls (tool loop iterations) ----
+  let sentenceBuf = "";
+  const pending: Promise<void>[] = [];
 
   async function emit(sentence: string) {
     const mp3 = await openai().audio.speech.create({
@@ -39,68 +50,106 @@ export async function converse(req: Request, res: Response) {
     recordTts(sentence.length);
   }
 
-  const ends = Buffer.alloc(4);
-  ends.writeUInt32BE(0, 0);
+  const flushSentence = (): boolean => {
+    const m = sentenceBuf.match(/^(.{15,}?[.!?])(\s+|$)/s);
+    if (!m) return false;
+    pending.push(emit(m[1].trim()));
+    sentenceBuf = sentenceBuf.slice(m[0].length);
+    return true;
+  };
+
+  const endFrame = Buffer.alloc(4); endFrame.writeUInt32BE(0, 0);
 
   try {
-    // Append the user's turn before calling Claude so the model sees it
-    // in the history on this very call (as the last entry).
+    // Make per-turn context available to tools (e.g. weather fallback).
+    setUserContext({ location: userLocation });
+
     appendTurn("user", text);
 
-    const stream = anthropic().messages.stream({
-      model: config.claudeModel,
-      max_tokens: 120,
-      system: SYSTEM_PROMPT,
-      messages: getHistory(),
+    // Build initial messages, attaching the webcam frame to the current user turn.
+    const base = getHistory();
+    let messages: MessageParam[] = base.map((t: Turn, i: number) => {
+      if (i === base.length - 1 && t.role === "user" && image) {
+        return {
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
+            { type: "text", text: t.content },
+          ],
+        };
+      }
+      return { role: t.role, content: t.content };
     });
 
-    let buf = "";
     let fullReply = "";
-    stream.on("text", (delta: string) => {
-      buf += delta;
-      fullReply += delta;
-    });
+    const MAX_ITERATIONS = 15; // agentic browser tasks easily need 8-10 tool calls
 
-    // Drive sentence emission on a short interval so we don't wait for a full
-    // stream event to flush between sentences.
-    const pending: Promise<void>[] = [];
-    const flushSentence = () => {
-      // Minimum 15 chars before splitting, so we don't speak "Hi." alone.
-      const m = buf.match(/^(.{15,}?[.!?])(\s+|$)/s);
-      if (!m) return false;
-      const sentence = m[1].trim();
-      buf = buf.slice(m[0].length);
-      pending.push(emit(sentence));
-      return true;
-    };
+    for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
+      // Augment the system prompt with per-turn context the model benefits from
+      // knowing without having to call a tool: the user's live geolocation.
+      const systemWithContext = userLocation
+        ? `${SYSTEM_PROMPT}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
+        : SYSTEM_PROMPT;
 
-    await new Promise<void>((resolve, reject) => {
-      stream.on("text", () => { while (flushSentence()) {} });
-      stream.on("end", resolve);
-      stream.on("error", reject);
-    });
+      const stream = anthropic().messages.stream({
+        model: config.claudeModel,
+        // Agentic turns can issue many tool calls; give enough room to think,
+        // call, iterate, and still produce a spoken reply. Haiku is cheap.
+        max_tokens: 2000,
+        system: systemWithContext,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        tools: getAllTools() as any,
+        messages,
+      });
 
-    // Tail sentence (no trailing punctuation or whitespace).
-    const tail = buf.trim();
+      stream.on("text", (delta: string) => {
+        sentenceBuf += delta;
+        fullReply += delta;
+        while (flushSentence()) {}
+      });
+
+      await new Promise<void>((resolve, reject) => {
+        stream.on("end", resolve);
+        stream.on("error", reject);
+      });
+
+      const finalMsg = await stream.finalMessage();
+
+      // Record token cost per inner call.
+      if (finalMsg.usage) recordLlm(finalMsg.usage.input_tokens, finalMsg.usage.output_tokens);
+
+      // If Claude asked for tools, run them and loop. Otherwise we're done.
+      if (finalMsg.stop_reason !== "tool_use") break;
+
+      const toolUses = finalMsg.content.filter((b): b is Extract<typeof b, { type: "tool_use" }> => b.type === "tool_use");
+      if (toolUses.length === 0) break;
+
+      const toolResults = await Promise.all(toolUses.map(async (t) => {
+        const started = Date.now();
+        console.log(`[tool] → ${t.name}`, JSON.stringify(t.input).slice(0, 200));
+        const content = await runTool(t.name, t.input as Record<string, unknown>);
+        console.log(`[tool] ← ${t.name} (${Date.now() - started}ms): ${content.slice(0, 180)}`);
+        return { type: "tool_result" as const, tool_use_id: t.id, content };
+      }));
+
+      messages = [
+        ...messages,
+        { role: "assistant", content: finalMsg.content },
+        { role: "user", content: toolResults },
+      ];
+    }
+
+    // Tail sentence (no trailing punctuation).
+    const tail = sentenceBuf.trim();
     if (tail) pending.push(emit(tail));
 
     await Promise.all(pending);
-    // Persist the assistant's turn so the next request has it in context.
-    appendTurn("assistant", fullReply);
+    if (fullReply.trim()) appendTurn("assistant", fullReply.trim());
 
-    // Record token usage from Claude's final message.
-    try {
-      const finalMsg = await stream.finalMessage();
-      if (finalMsg?.usage) {
-        recordLlm(finalMsg.usage.input_tokens, finalMsg.usage.output_tokens);
-      }
-    } catch {}
-
-    res.write(ends);
+    res.write(endFrame);
     res.end();
   } catch (err) {
     console.error("[converse]", err);
-    // If we already started streaming, just end; can't send a JSON error.
     if (!res.headersSent) res.status(500).json({ error: (err as Error).message });
     else res.end();
   }

@@ -12,3 +12,9 @@ frontend/public/models/*.task
 frontend/public/basis/
 
 backend/.gideon-history.json
+backend/memory.json
+backend/.memory.jsonl
+backend/google-oauth.json
+backend/.gmail-mcp/
+backend/.google-calendar-mcp/
+backend/.gdrive-mcp/

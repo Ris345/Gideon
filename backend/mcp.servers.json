@@ -1,0 +1,67 @@
+{
+  "servers": {
+    "memory": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory"],
+      "env": {
+        "MEMORY_FILE_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/.memory.jsonl"
+      },
+      "description": "Persistent knowledge graph. Gideon remembers facts across sessions. Storage lives at backend/.memory.jsonl (gitignored)."
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.87"],
+      "description": "Browser automation. Gideon can navigate, search, click, play YouTube, read pages. Headed by default (window appears). First run downloads ~200MB of Chromium."
+    }
+  },
+
+  "_how_to_enable_google": [
+    "One-time Google Cloud setup (covers Gmail + Calendar + Drive):",
+    "1. Go to https://console.cloud.google.com/ → create a new project (e.g. 'gideon').",
+    "2. APIs & Services → Library → enable: Gmail API, Google Calendar API, Google Drive API.",
+    "3. APIs & Services → OAuth consent screen → External → fill required fields.",
+    "   Add your Google account email under 'Test users'.",
+    "4. APIs & Services → Credentials → Create Credentials → OAuth client ID → 'Desktop app'.",
+    "   Download the JSON. Save as backend/google-oauth.json (gitignored).",
+    "5. Move whichever entries below from _examples into servers, then restart backend.",
+    "6. First time each server starts, a browser window pops up for you to approve. Tokens are cached locally after that."
+  ],
+
+  "_examples": {
+    "gmail": {
+      "command": "npx",
+      "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "./google-oauth.json"
+      },
+      "description": "Read, search, compose, send Gmail. Handles OAuth automatically on first run."
+    },
+    "calendar": {
+      "command": "npx",
+      "args": ["-y", "@cocal/google-calendar-mcp@2.8.1"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "./google-oauth.json"
+      },
+      "description": "Read agenda, list events, create/update/delete events."
+    },
+    "gdrive": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-gdrive@2025.1.14"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "./google-oauth.json"
+      },
+      "description": "Search Drive, read file contents, upload files."
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/rishavacharya/Documents"],
+      "description": "Read/write files in the given directory. Change the path to whatever you want to expose."
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_..." },
+      "description": "Issues, PRs, code search. Requires a GitHub personal access token."
+    }
+  }
+}

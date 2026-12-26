@@ -8,10 +8,11 @@ import { chat } from "./routes/chat.js";
 import { converse } from "./routes/converse.js";
 import { resetHistory } from "./routes/reset.js";
 import { usage } from "./routes/usage.js";
+import { initMcp } from "./mcp/client.js";
 
 const app = express();
 app.use(cors({ origin: ["http://localhost:5173"] }));
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "8mb" })); // room for base64-encoded webcam frames
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
@@ -26,6 +27,8 @@ app.post("/api/converse", converse);
 app.post("/api/reset", resetHistory);
 app.get("/api/usage", usage);
 
-app.listen(config.port, () => {
+app.listen(config.port, async () => {
   console.log(`[backend] http://localhost:${config.port}`);
+  // Boot MCP servers in the background — a hung server shouldn't block the API.
+  initMcp().catch((err) => console.error("[mcp] init failed:", err));
 });

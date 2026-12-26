@@ -213,11 +213,15 @@ async function run() {
     streamedSources = [];
     if (audioCtx.state === "suspended") await audioCtx.resume();
 
+    const image = visionEnabled ? grabFrameBase64() : null;
+    diag.sentImage = image ? `${Math.round(image.length / 1024)} KB` : "no";
+    updateDiag();
+
     streamAbort = new AbortController();
     const res = await fetch("/api/converse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, image, location: userLocation }),
       signal: streamAbort.signal,
     });
     if (!res.ok || !res.body) throw new Error(`converse http ${res.status}`);
@@ -236,6 +240,7 @@ async function run() {
       last.onended = () => {
         if (streamedSources[streamedSources.length - 1] === last) {
           speaking = false;
+          turnActive = false;
           resetMouth();
           streamedSources = [];
         }
@@ -284,12 +289,79 @@ async function run() {
     updateDiag();
   }
 
+  // --- Geolocation (one-time ask, cached) ---
+  let userLocation: { lat: number; lng: number } | null = null;
+  if ("geolocation" in navigator) {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        diag.loc = `${userLocation.lat.toFixed(2)},${userLocation.lng.toFixed(2)}`;
+        updateDiag();
+      },
+      (err) => {
+        diag.loc = `denied: ${err.message}`;
+        updateDiag();
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10 * 60 * 1000 },
+    );
+  }
+
+  // --- Webcam vision feed ---
+  let videoEl: HTMLVideoElement | null = null;
+  let camStream: MediaStream | null = null;
+  const captureCanvas = document.createElement("canvas");
+  let visionEnabled = true;
+
+  async function ensureCam(): Promise<void> {
+    if (videoEl && camStream) return;
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          facingMode: "user",
+        },
+        audio: false,
+      });
+      videoEl = document.createElement("video");
+      videoEl.autoplay = true; videoEl.playsInline = true; videoEl.muted = true;
+      videoEl.srcObject = camStream;
+      videoEl.style.cssText = "position:fixed;bottom:8px;right:8px;width:160px;height:120px;opacity:0.35;border:1px solid #4fe3ff44;border-radius:4px;pointer-events:none;z-index:9999;";
+      document.body.appendChild(videoEl);
+      await new Promise<void>((r) => (videoEl!.onloadedmetadata = () => r()));
+      await videoEl.play();
+      diag.cam = "on"; updateDiag();
+    } catch (err) {
+      diag.cam = "denied"; updateDiag();
+      console.warn("webcam unavailable:", err);
+    }
+  }
+
+  function grabFrameBase64(maxSide = 1024, quality = 0.92): string | null {
+    if (!videoEl || !camStream || videoEl.readyState < 2) return null;
+    const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+    if (!vw || !vh) return null;
+    const scale = Math.min(1, maxSide / Math.max(vw, vh));
+    const w = Math.round(vw * scale), h = Math.round(vh * scale);
+    captureCanvas.width = w; captureCanvas.height = h;
+    const ctx2d = captureCanvas.getContext("2d")!;
+    ctx2d.drawImage(videoEl, 0, 0, w, h);
+    const dataUrl = captureCanvas.toDataURL("image/jpeg", quality);
+    return dataUrl.split(",")[1] ?? null;
+  }
+
+  // Kick the camera off during startup so the stream is warm when the user talks.
+  ensureCam();
+
   // --- Push-to-talk (spacebar) ---
   let recorder: MediaRecorder | null = null;
   let chunks: Blob[] = [];
   let micStream: MediaStream | null = null;
   let spaceHeld = false;
   let captureStart = 0;
+  // Stays true from the moment recording starts until playback finishes.
+  // Blocks a second turn starting while the first is still mid-pipeline.
+  let turnActive = false;
 
   async function ensureMic(): Promise<MediaStream> {
     if (micStream) return micStream;
@@ -354,12 +426,19 @@ async function run() {
   window.addEventListener("keydown", async (e) => {
     if (e.code === "Space" && !e.repeat) {
       e.preventDefault();
-      // Space interrupts in-flight speech first.
-      if (speaking) { stopSpeech(); diag.ptt = "interrupted"; updateDiag(); return; }
+      // Space interrupts anything in flight (speaking OR mid-pipeline).
+      if (turnActive) {
+        stopSpeech();
+        if (streamAbort) streamAbort.abort();
+        turnActive = false;
+        diag.ptt = "interrupted"; updateDiag();
+        return;
+      }
       if (spaceHeld) return;
       spaceHeld = true;
+      turnActive = true;
       try { pttPromise = (await beginRecording()).wait; }
-      catch (err) { diag.err = (err as Error).message; updateDiag(); spaceHeld = false; }
+      catch (err) { diag.err = (err as Error).message; updateDiag(); spaceHeld = false; turnActive = false; }
     }
     if (e.key === "t") {
       const text = prompt("say:", lastPhrase);
@@ -377,6 +456,11 @@ async function run() {
         diag.ptt = `history cleared (${j.cleared})`;
         updateDiag();
       } catch (err) { diag.err = (err as Error).message; updateDiag(); }
+    } else if (e.key === "v") {
+      visionEnabled = !visionEnabled;
+      diag.vision = visionEnabled ? "on" : "off";
+      if (videoEl) videoEl.style.opacity = visionEnabled ? "0.35" : "0.1";
+      updateDiag();
     }
   });
 
@@ -384,7 +468,7 @@ async function run() {
     if (e.code !== "Space" || !spaceHeld) return;
     e.preventDefault();
     spaceHeld = false;
-    if (!pttPromise || !recorder) return;
+    if (!pttPromise || !recorder) { turnActive = false; return; }
     try {
       const blob = await finishRecording(pttPromise);
       pttPromise = null;
@@ -393,6 +477,8 @@ async function run() {
       diag.ptt = "error";
       diag.err = (err as Error).message;
       updateDiag();
+    } finally {
+      turnActive = false;
     }
   });
 
