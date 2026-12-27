@@ -12,6 +12,40 @@
       "command": "npx",
       "args": ["-y", "@playwright/mcp@0.0.87"],
       "description": "Browser automation. Gideon can navigate, search, click, play YouTube, read pages. Headed by default (window appears). First run downloads ~200MB of Chromium."
+    },
+    "gmail": {
+      "command": "npx",
+      "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+      "env": {
+        "GMAIL_OAUTH_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth.json",
+        "GMAIL_CREDENTIALS_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/.gmail-mcp/credentials.json"
+      },
+      "description": "Read, search, compose, send Gmail. Handles OAuth automatically on first run."
+    },
+    "calendar": {
+      "command": "npx",
+      "args": ["-y", "@cocal/google-calendar-mcp@2.8.1"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth-desktop.json"
+      },
+      "description": "Read agenda, list events, create/update/delete events. Needs Desktop OAuth client (uses loopback redirect without path)."
+    },
+    "gdrive": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-gdrive@2025.1.14"],
+      "env": {
+        "GDRIVE_CREDS_DIR": "/Users/rishavacharya/Desktop/repos/head-machine/backend/.gdrive-mcp",
+        "GDRIVE_OAUTH_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth-desktop.json"
+      },
+      "description": "Search Drive, read file contents. Uses the same Desktop OAuth client as Calendar."
+    },
+    "workspace_docs": {
+      "command": "npx",
+      "args": ["-y", "google-workspace-mcp@2.4.0"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth-desktop.json"
+      },
+      "description": "TEMPORARILY unfiltered — we need to see the real tool names in the backend log before filtering."
     }
   },
 

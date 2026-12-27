@@ -20,6 +20,10 @@ interface ServerConfig {
   args?: string[];
   env?: Record<string, string>;
   description?: string;
+  /** Glob patterns to allow (e.g. "docs_*", "sheets_*"). If omitted, all tools surface. */
+  includeTools?: string[];
+  /** Glob patterns to drop even if they match includeTools. */
+  excludeTools?: string[];
 }
 interface McpConfigFile {
   servers?: Record<string, ServerConfig>;
@@ -75,7 +79,14 @@ async function spawnServer(serverName: string, s: ServerConfig) {
   await client.connect(transport);
 
   const listed = await client.listTools();
+  const matches = (name: string, globs: string[]) =>
+    globs.some((g) => new RegExp("^" + g.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$").test(name));
+
+  let kept = 0, dropped = 0;
   for (const t of listed.tools) {
+    const includeOk = !s.includeTools || matches(t.name, s.includeTools);
+    const excludeHit = s.excludeTools && matches(t.name, s.excludeTools);
+    if (!includeOk || excludeHit) { dropped++; continue; }
     const wrappedName = `${PREFIX}${serverName}__${t.name}`;
     toolRegistry.set(wrappedName, { client, serverName, originalName: t.name });
     toolSpecs.push({
@@ -85,8 +96,13 @@ async function spawnServer(serverName: string, s: ServerConfig) {
         type: "object", properties: {},
       },
     });
+    kept++;
   }
-  console.log(`[mcp] ${serverName}: ${listed.tools.length} tool(s)`);
+  console.log(`[mcp] ${serverName}: ${kept} tool(s)` + (dropped ? ` (${dropped} filtered out)` : ""));
+  // Dev aid: log the first 20 tool names so you can author includeTools globs.
+  if (process.env.MCP_DEBUG_TOOLS === "1" || kept > 15) {
+    console.log(`[mcp] ${serverName} tool names:`, listed.tools.slice(0, 40).map((t) => t.name).join(", "));
+  }
 }
 
 export function getMcpToolSpecs() {

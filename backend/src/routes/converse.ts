@@ -7,6 +7,7 @@ import { recordLlm, recordTts } from "../usage.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
+import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 
 /**
@@ -126,7 +127,17 @@ export async function converse(req: Request, res: Response) {
 
       const toolResults = await Promise.all(toolUses.map(async (t) => {
         const started = Date.now();
-        console.log(`[tool] → ${t.name}`, JSON.stringify(t.input).slice(0, 200));
+        const risk = classifyTool(t.name);
+
+        // Safety gate: destructive calls need verbal confirmation on this turn.
+        if (risk === "destructive" && !isConfirmation(text)) {
+          console.log(`[tool] ⛔ HOLD ${t.name} (destructive, no confirmation in user text)`);
+          const content = safetyHoldMessage(t.name, t.input as Record<string, unknown>);
+          return { type: "tool_result" as const, tool_use_id: t.id, content };
+        }
+
+        const tag = risk === "destructive" ? "💥" : risk === "write" ? "✏️" : "→";
+        console.log(`[tool] ${tag} ${t.name}`, JSON.stringify(t.input).slice(0, 200));
         const content = await runTool(t.name, t.input as Record<string, unknown>);
         console.log(`[tool] ← ${t.name} (${Date.now() - started}ms): ${content.slice(0, 180)}`);
         return { type: "tool_result" as const, tool_use_id: t.id, content };
