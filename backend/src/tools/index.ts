@@ -13,6 +13,14 @@
 
 import { getCurrentTime, GET_CURRENT_TIME_SPEC } from "./time.js";
 import { getWeather, GET_WEATHER_SPEC } from "./weather.js";
+import {
+  chromeListTabs, chromeCloseTab, chromeActivateTab, chromeNewTab,
+  chromeGroupTabs, chromeUngroupTabs,
+  CHROME_LIST_TABS_SPEC, CHROME_CLOSE_TAB_SPEC, CHROME_ACTIVATE_TAB_SPEC, CHROME_NEW_TAB_SPEC,
+  CHROME_GROUP_TABS_SPEC, CHROME_UNGROUP_TABS_SPEC,
+} from "./chrome_tabs.js";
+import { sendImessage, SEND_IMESSAGE_SPEC } from "./imessage.js";
+import { lookupContact, LOOKUP_CONTACT_SPEC } from "./contacts.js";
 import { getMcpToolSpecs, isMcpTool, callMcpTool } from "../mcp/client.js";
 
 export interface LocalToolSpec {
@@ -33,9 +41,28 @@ type Handler = (input: Record<string, unknown>) => Promise<string> | string;
 const handlers: Record<string, Handler> = {
   get_current_time: getCurrentTime,
   get_weather: getWeather,
+  chrome_list_tabs: chromeListTabs,
+  chrome_close_tab: chromeCloseTab,
+  chrome_activate_tab: chromeActivateTab,
+  chrome_new_tab: chromeNewTab,
+  chrome_group_tabs: chromeGroupTabs,
+  chrome_ungroup_tabs: chromeUngroupTabs,
+  send_imessage: sendImessage,
+  lookup_contact: lookupContact,
 };
 
-export const LOCAL_TOOLS: LocalToolSpec[] = [GET_CURRENT_TIME_SPEC, GET_WEATHER_SPEC];
+export const LOCAL_TOOLS: LocalToolSpec[] = [
+  GET_CURRENT_TIME_SPEC,
+  GET_WEATHER_SPEC,
+  CHROME_LIST_TABS_SPEC,
+  CHROME_CLOSE_TAB_SPEC,
+  CHROME_ACTIVATE_TAB_SPEC,
+  CHROME_NEW_TAB_SPEC,
+  CHROME_GROUP_TABS_SPEC,
+  CHROME_UNGROUP_TABS_SPEC,
+  SEND_IMESSAGE_SPEC,
+  LOOKUP_CONTACT_SPEC,
+];
 
 export const SERVER_TOOLS: ServerToolSpec[] = [
   // Anthropic's managed web search — runs the queries for us, no API key needed.

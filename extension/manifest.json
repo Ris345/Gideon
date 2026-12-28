@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Gideon Tab Bridge",
+  "version": "0.1.0",
+  "description": "Lets the Gideon voice agent see and organize tabs in this Chrome. Talks to the local backend only.",
+  "permissions": ["tabs", "tabGroups", "alarms"],
+  "host_permissions": ["http://localhost:8787/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Gideon Tab Bridge"
+  }
+}

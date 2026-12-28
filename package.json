@@ -9,7 +9,9 @@
   ],
   "scripts": {
     "dev": "concurrently -n front,back -c cyan,magenta \"npm --workspace frontend run dev\" \"npm --workspace backend run dev\"",
-    "assets": "node scripts/fetch-assets.mjs"
+    "assets": "node scripts/fetch-assets.mjs",
+    "build-helper": "./scripts/build-helper.sh",
+    "postinstall": "./scripts/build-helper.sh"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

@@ -66,6 +66,12 @@ export function classifyTool(toolName: string, input?: Record<string, unknown>):
     if (SENSITIVE_HOSTS.some((h) => serialized.includes(h))) return "destructive";
   }
 
+  // Local chrome_* tools operate on the user's REAL Chrome. Closing a single
+  // tab is reversible (Cmd+Shift+T) so classify as write. The tool spec forces
+  // callers to pass a specific tabIndex per call, so there is no bulk-close
+  // code path to gate here.
+  if (toolName === "chrome_close_tab") return "write";
+
   for (const r of DESTRUCTIVE_PATTERNS) if (r.test(bare)) return "destructive";
   for (const r of WRITE_PATTERNS) if (r.test(bare)) return "write";
   return "read";
