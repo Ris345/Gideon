@@ -70,10 +70,14 @@ export async function initMcp(): Promise<void> {
 }
 
 async function spawnServer(serverName: string, s: ServerConfig) {
+  const expandedEnv: Record<string, string> = {};
+  for (const [k, v] of Object.entries(s.env ?? {})) {
+    expandedEnv[k] = String(v).replace(/\$\{([A-Z0-9_]+)\}/gi, (_m, name) => process.env[name] ?? "");
+  }
   const transport = new StdioClientTransport({
     command: s.command,
     args: s.args ?? [],
-    env: { ...process.env, ...(s.env ?? {}) } as Record<string, string>,
+    env: { ...process.env, ...expandedEnv } as Record<string, string>,
   });
   const client = new Client({ name: `gideon-${serverName}`, version: "0.0.0" }, { capabilities: {} });
   await client.connect(transport);

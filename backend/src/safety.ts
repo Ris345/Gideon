@@ -47,9 +47,25 @@ const WRITE_PATTERNS: RegExp[] = [
   /\bmark\b/i,
 ];
 
-export function classifyTool(toolName: string): Risk {
+export function classifyTool(toolName: string, input?: Record<string, unknown>): Risk {
   // Strip the "mcp__<server>__" prefix so we classify on the real action verb.
   const bare = toolName.replace(/^mcp__[^_]+__/, "");
+
+  // Playwright escape hatch: navigating to or interacting with sensitive sites
+  // (Gmail, Drive, Calendar web UIs) is treated as destructive so the browser
+  // can't be used to bypass a safety hold on the typed MCP tools.
+  if (toolName.startsWith("mcp__playwright__")) {
+    const serialized = JSON.stringify(input ?? "").toLowerCase();
+    const SENSITIVE_HOSTS = [
+      "mail.google.com", "gmail.com",
+      "drive.google.com", "docs.google.com", "sheets.google.com",
+      "calendar.google.com",
+      "github.com/", "gitlab.com/",
+      "bank", "chase.com", "wellsfargo.com",
+    ];
+    if (SENSITIVE_HOSTS.some((h) => serialized.includes(h))) return "destructive";
+  }
+
   for (const r of DESTRUCTIVE_PATTERNS) if (r.test(bare)) return "destructive";
   for (const r of WRITE_PATTERNS) if (r.test(bare)) return "write";
   return "read";

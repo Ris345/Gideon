@@ -8,6 +8,7 @@ import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
 import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
+import { detectAuthError } from "../auth/health.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 
 /**
@@ -42,6 +43,7 @@ export async function converse(req: Request, res: Response) {
       voice: config.ttsVoice as "alloy",
       input: sentence,
       response_format: "mp3",
+      instructions: config.ttsInstructions,
     });
     const buf = Buffer.from(await mp3.arrayBuffer());
     const len = Buffer.alloc(4);
@@ -127,7 +129,7 @@ export async function converse(req: Request, res: Response) {
 
       const toolResults = await Promise.all(toolUses.map(async (t) => {
         const started = Date.now();
-        const risk = classifyTool(t.name);
+        const risk = classifyTool(t.name, t.input as Record<string, unknown>);
 
         // Safety gate: destructive calls need verbal confirmation on this turn.
         if (risk === "destructive" && !isConfirmation(text)) {
@@ -138,8 +140,25 @@ export async function converse(req: Request, res: Response) {
 
         const tag = risk === "destructive" ? "💥" : risk === "write" ? "✏️" : "→";
         console.log(`[tool] ${tag} ${t.name}`, JSON.stringify(t.input).slice(0, 200));
+        // Give TTS narration time to actually be heard before a destructive
+        // action lands. Without this the Gmail/Drive API call completes while
+        // Gideon is still saying "deleting now, Ris." Feels wrong.
+        if (risk === "destructive") {
+          await new Promise((r) => setTimeout(r, 1500));
+        }
         const content = await runTool(t.name, t.input as Record<string, unknown>);
         console.log(`[tool] ← ${t.name} (${Date.now() - started}ms): ${content.slice(0, 180)}`);
+        // Auth-error triage: catch broken tokens early so Gideon knows to apologize
+        // instead of hallucinating, and the user sees the exact fix command.
+        const authErr = detectAuthError(t.name, content);
+        if (authErr) {
+          const service = t.name.replace(/^mcp__/, "").split("__")[0];
+          console.error(`[auth] 🔴 ${t.name} failed with ${authErr}. Fix: npm --workspace backend run auth -- ${service}`);
+          return {
+            type: "tool_result" as const, tool_use_id: t.id,
+            content: `AUTH_ERROR: ${authErr}. The ${service} integration needs re-authorization. Tell Ris: "The ${service} connection needs re-auth — run 'npm run auth -- ${service}' in the terminal." Do NOT retry this tool.`,
+          };
+        }
         return { type: "tool_result" as const, tool_use_id: t.id, content };
       }));
 

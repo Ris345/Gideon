@@ -19,6 +19,7 @@ export async function tts(req: Request, res: Response) {
       voice: config.ttsVoice as "alloy",
       input: text,
       response_format: "mp3",
+      instructions: config.ttsInstructions,
     });
     const buffer = Buffer.from(await mp3.arrayBuffer());
     res.setHeader("Content-Type", "audio/mpeg");

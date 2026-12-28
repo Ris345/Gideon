@@ -124,9 +124,45 @@ async function run() {
 
   // --- Audio-driven mouth ---
   const audioCtx = new AudioContext();
+
+  // Warmth chain: TTS audio → gentle high-shelf cut (reduces sibilance/sharpness)
+  //                        → low-mid boost (chest / body)
+  //                        → soft saturation via WaveShaper (adds harmonic richness)
+  //                        → analyser (mouth sync) → destination
+  const highCut = audioCtx.createBiquadFilter();
+  highCut.type = "highshelf";
+  highCut.frequency.value = 6000;
+  highCut.gain.value = -3;              // -3 dB above 6 kHz: less harsh
+
+  const warmBoost = audioCtx.createBiquadFilter();
+  warmBoost.type = "peaking";
+  warmBoost.frequency.value = 220;      // body/chest frequency
+  warmBoost.Q.value = 0.9;
+  warmBoost.gain.value = 3;             // +3 dB around 220 Hz: fuller voice
+
+  // Mild tape-like saturation: x - x^3/3 clipped is a classic warm non-linearity.
+  const shaper = audioCtx.createWaveShaper();
+  {
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) {
+      const x = (i / (curve.length - 1)) * 2 - 1;
+      curve[i] = Math.tanh(x * 1.5); // 1.5x drive, tanh = soft clip
+    }
+    shaper.curve = curve;
+    shaper.oversample = "4x";
+  }
+
+  const makeup = audioCtx.createGain();
+  makeup.gain.value = 0.9;              // compensate loudness after boost + shaping
+
   const analyser = audioCtx.createAnalyser();
   analyser.fftSize = 1024;
   analyser.smoothingTimeConstant = 0.55;
+
+  highCut.connect(warmBoost);
+  warmBoost.connect(shaper);
+  shaper.connect(makeup);
+  makeup.connect(analyser);
   analyser.connect(audioCtx.destination);
   const tdata = new Uint8Array(new ArrayBuffer(analyser.fftSize));
   const fdata = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
@@ -186,7 +222,7 @@ async function run() {
     const buf = await audioCtx.decodeAudioData(await res.arrayBuffer());
     const src = audioCtx.createBufferSource();
     src.buffer = buf;
-    src.connect(analyser);
+    src.connect(highCut);
     src.onended = () => { if (currentSource === src) { currentSource = null; speaking = false; resetMouth(); } };
     currentSource = src;
     speaking = true;
@@ -233,19 +269,10 @@ async function run() {
     let scheduled = 0;
     let firstAudioAt = 0;
 
-    const scheduleEndWatcher = () => {
-      // Flip speaking=false once the last-scheduled source has finished.
-      if (streamedSources.length === 0) return;
-      const last = streamedSources[streamedSources.length - 1];
-      last.onended = () => {
-        if (streamedSources[streamedSources.length - 1] === last) {
-          speaking = false;
-          turnActive = false;
-          resetMouth();
-          streamedSources = [];
-        }
-      };
-    };
+    // No-op now — we wait on the last source's onended explicitly at the end
+    // of this function so the caller's `await streamConverse` blocks until
+    // audio has actually finished playing, not merely been scheduled.
+    const scheduleEndWatcher = () => {};
 
     while (true) {
       const { done, value } = await reader.read();
@@ -267,7 +294,7 @@ async function run() {
           const audioBuf = await audioCtx.decodeAudioData(mp3.slice().buffer);
           const src = audioCtx.createBufferSource();
           src.buffer = audioBuf;
-          src.connect(analyser);
+          src.connect(highCut);
           const startAt = Math.max(nextStart, audioCtx.currentTime + 0.02);
           src.start(startAt);
           nextStart = startAt + audioBuf.duration;
@@ -287,6 +314,24 @@ async function run() {
     }
     diag.sentences = scheduled;
     updateDiag();
+
+    // Wait for the last audio source to finish playing before returning.
+    // If no audio was scheduled (empty response / early error), return now.
+    if (streamedSources.length > 0) {
+      const last = streamedSources[streamedSources.length - 1];
+      await new Promise<void>((resolve) => {
+        const prior = last.onended as ((this: AudioScheduledSourceNode, ev: Event) => void) | null;
+        last.onended = (ev) => {
+          if (typeof prior === "function") prior.call(last, ev);
+          resolve();
+        };
+      });
+    }
+
+    // Playback is actually done (or was interrupted and sources were stopped).
+    speaking = false;
+    resetMouth();
+    streamedSources = [];
   }
 
   // --- Geolocation (one-time ask, cached) ---

@@ -9,6 +9,7 @@ import { converse } from "./routes/converse.js";
 import { resetHistory } from "./routes/reset.js";
 import { usage } from "./routes/usage.js";
 import { initMcp } from "./mcp/client.js";
+import { checkGoogleCreds } from "./auth/health.js";
 
 const app = express();
 app.use(cors({ origin: ["http://localhost:5173"] }));
@@ -29,6 +30,7 @@ app.get("/api/usage", usage);
 
 app.listen(config.port, async () => {
   console.log(`[backend] http://localhost:${config.port}`);
+  checkGoogleCreds();
   // Boot MCP servers in the background — a hung server shouldn't block the API.
   initMcp().catch((err) => console.error("[mcp] init failed:", err));
 });

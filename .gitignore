@@ -15,6 +15,8 @@ backend/.gideon-history.json
 backend/memory.json
 backend/.memory.jsonl
 backend/google-oauth.json
+backend/google-oauth-desktop.json
 backend/.gmail-mcp/
 backend/.google-calendar-mcp/
 backend/.gdrive-mcp/
+backend/evals/reports/

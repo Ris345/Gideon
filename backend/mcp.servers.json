@@ -46,6 +46,20 @@
         "GOOGLE_OAUTH_CREDENTIALS": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth-desktop.json"
       },
       "description": "TEMPORARILY unfiltered — we need to see the real tool names in the backend log before filtering."
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github@2025.1.23"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}",
+        "GITHUB_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      },
+      "includeTools": [
+        "get_*",
+        "list_*",
+        "search_*"
+      ],
+      "description": "GitHub (READ-ONLY). Filtered to get_*/list_*/search_* so writes (create/update/merge/push/fork/delete) can't be called. Token comes from GITHUB_PERSONAL_ACCESS_TOKEN in backend/.env."
     }
   },
 

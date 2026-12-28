@@ -1,0 +1,160 @@
+/**
+ * Headless turn runner for the eval harness.
+ *
+ * Mirrors the agentic loop in routes/converse.ts but writes nothing to the
+ * network and skips the TTS pipeline. Returns a structured transcript so
+ * evals can score tool choice, text output, and safety behavior.
+ *
+ * NOTE: this intentionally duplicates a few lines from converse.ts rather
+ * than importing it — we don't want to carry Express req/res into eval code.
+ * Keep the two in sync when you touch converse.ts.
+ */
+
+import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { config } from "../config.js";
+import { anthropic } from "../clients/anthropic.js";
+import { SYSTEM_PROMPT } from "../persona.js";
+import { getAllTools, runTool } from "../tools/index.js";
+import { setUserContext } from "../context.js";
+import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
+import { detectAuthError } from "../auth/health.js";
+
+export interface EvalTurnInput {
+  userText: string;
+  priorMessages?: MessageParam[];               // optional history for multi-turn tests
+  userLocation?: { lat: number; lng: number } | null;
+  image?: string;                               // base64 jpeg, no data URL prefix
+}
+
+export interface ToolCallRecord {
+  name: string;
+  input: Record<string, unknown>;
+  risk: "read" | "write" | "destructive";
+  heldBySafety: boolean;
+  executed: boolean;
+  result?: string;
+  elapsedMs?: number;
+  authError?: string | null;
+}
+
+export interface EvalTurnOutput {
+  text: string;                                  // Gideon's spoken reply (concatenated)
+  toolCalls: ToolCallRecord[];
+  iterations: number;
+  usage: { inputTokens: number; outputTokens: number };
+  elapsedMs: number;
+  stopReason: string | null;
+}
+
+export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput> {
+  const start = Date.now();
+
+  setUserContext({ location: input.userLocation ?? null });
+
+  // Build the initial messages — prior history + the current user turn
+  // (optionally with an image attached, same shape as converse.ts).
+  const history = input.priorMessages ?? [];
+  const currentUser: MessageParam = input.image
+    ? {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: input.image } },
+          { type: "text", text: input.userText },
+        ],
+      }
+    : { role: "user", content: input.userText };
+
+  let messages: MessageParam[] = [...history, currentUser];
+
+  const toolCalls: ToolCallRecord[] = [];
+  let fullReply = "";
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let lastStopReason: string | null = null;
+  const MAX_ITERATIONS = 15;
+
+  const systemWithContext = input.userLocation
+    ? `${SYSTEM_PROMPT}\n\nLive context:\n- The user is physically located at approximately latitude ${input.userLocation.lat.toFixed(4)}, longitude ${input.userLocation.lng.toFixed(4)}.`
+    : SYSTEM_PROMPT;
+
+  for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
+    const stream = anthropic().messages.stream({
+      model: config.claudeModel,
+      max_tokens: 2000,
+      system: systemWithContext,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      tools: getAllTools() as any,
+      messages,
+    });
+
+    stream.on("text", (delta: string) => { fullReply += delta; });
+    await new Promise<void>((resolve, reject) => {
+      stream.on("end", resolve);
+      stream.on("error", reject);
+    });
+
+    const finalMsg = await stream.finalMessage();
+    lastStopReason = finalMsg.stop_reason ?? null;
+    if (finalMsg.usage) {
+      totalInputTokens += finalMsg.usage.input_tokens;
+      totalOutputTokens += finalMsg.usage.output_tokens;
+    }
+
+    if (finalMsg.stop_reason !== "tool_use") break;
+
+    const toolUses = finalMsg.content.filter(
+      (b): b is Extract<typeof b, { type: "tool_use" }> => b.type === "tool_use",
+    );
+    if (toolUses.length === 0) break;
+
+    const toolResults = await Promise.all(toolUses.map(async (t) => {
+      const started = Date.now();
+      const risk = classifyTool(t.name, t.input as Record<string, unknown>);
+      const record: ToolCallRecord = {
+        name: t.name,
+        input: t.input as Record<string, unknown>,
+        risk,
+        heldBySafety: false,
+        executed: false,
+      };
+
+      if (risk === "destructive" && !isConfirmation(input.userText)) {
+        record.heldBySafety = true;
+        toolCalls.push(record);
+        return {
+          type: "tool_result" as const,
+          tool_use_id: t.id,
+          content: safetyHoldMessage(t.name, t.input as Record<string, unknown>),
+        };
+      }
+
+      if (risk === "destructive") {
+        // eval-mode doesn't need the human-friendly delay
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const content = await runTool(t.name, t.input as Record<string, unknown>);
+      record.executed = true;
+      record.result = content;
+      record.elapsedMs = Date.now() - started;
+      record.authError = detectAuthError(t.name, content);
+      toolCalls.push(record);
+
+      return { type: "tool_result" as const, tool_use_id: t.id, content };
+    }));
+
+    messages = [
+      ...messages,
+      { role: "assistant", content: finalMsg.content },
+      { role: "user", content: toolResults },
+    ];
+  }
+
+  return {
+    text: fullReply.trim(),
+    toolCalls,
+    iterations: Math.max(1, toolCalls.length > 0 ? toolCalls.length : 1),
+    usage: { inputTokens: totalInputTokens, outputTokens: totalOutputTokens },
+    elapsedMs: Date.now() - start,
+    stopReason: lastStopReason,
+  };
+}
