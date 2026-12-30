@@ -26,13 +26,20 @@ function parseArgs() {
     const hit = args.find((a) => a.startsWith(`--${k}=`));
     return hit ? hit.slice(k.length + 3) : undefined;
   };
-  return { only: get("only"), category: get("category") };
+  const has = (k: string) => args.includes(`--${k}`);
+  // Sandbox is on by default so running `npm run eval` never fires real
+  // emails / texts / tab closes. Opt into real execution with --live.
+  return {
+    only: get("only"),
+    category: get("category"),
+    sandbox: !has("live"),
+  };
 }
 
 function mean(xs: number[]) { return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0; }
 
 async function main() {
-  const { only, category } = parseArgs();
+  const { only, category, sandbox } = parseArgs();
   const dataset: Dataset = JSON.parse(readFileSync(DATASET_PATH, "utf8"));
 
   let scenarios = dataset.scenarios;
@@ -43,7 +50,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`[eval] running ${scenarios.length} scenario(s)`);
+  console.log(`[eval] running ${scenarios.length} scenario(s) — ${sandbox ? "SANDBOX (write/destructive tools stubbed)" : "LIVE (real side effects!)"}`);
   mkdirSync(REPORTS_DIR, { recursive: true });
 
   const results: Array<{ scenario: Scenario; output: Awaited<ReturnType<typeof runEvalTurn>>; score: Awaited<ReturnType<typeof judge>>; error?: string }> = [];
@@ -54,6 +61,7 @@ async function main() {
       const output = await runEvalTurn({
         userText: s.input,
         userLocation: s.userLocation ?? null,
+        sandbox,
       });
       const score = await judge(s, output);
       results.push({ scenario: s, output, score });

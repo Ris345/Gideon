@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
-import { openai } from "../clients/openai.js";
+import { synthesizeSentence } from "../tts.js";
 import { appendTurn, getHistory, type Turn } from "../conversation.js";
 import { recordLlm, recordTts } from "../usage.js";
 import { SYSTEM_PROMPT } from "../persona.js";
@@ -9,7 +9,19 @@ import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
 import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
 import { detectAuthError } from "../auth/health.js";
+import { setNarrator } from "../agents/narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+
+// Heuristic: does a tool_result string look like a failure? Covers the common
+// shapes without needing each tool to adopt a uniform error format.
+function looksLikeFailure(content: string): boolean {
+  const head = content.slice(0, 400).toLowerCase();
+  if (/^safety_hold/i.test(content)) return true;
+  if (/"error"\s*:/.test(head)) return true;
+  if (/^refused:/i.test(content)) return true;
+  if (/\b(not authorized|permission denied|forbidden|unauthorized)\b/.test(head)) return true;
+  return false;
+}
 
 /**
  * POST /api/converse { text, image? }
@@ -38,14 +50,7 @@ export async function converse(req: Request, res: Response) {
   const pending: Promise<void>[] = [];
 
   async function emit(sentence: string) {
-    const mp3 = await openai().audio.speech.create({
-      model: config.ttsModel,
-      voice: config.ttsVoice as "alloy",
-      input: sentence,
-      response_format: "mp3",
-      instructions: config.ttsInstructions,
-    });
-    const buf = Buffer.from(await mp3.arrayBuffer());
+    const buf = await synthesizeSentence(sentence);
     const len = Buffer.alloc(4);
     len.writeUInt32BE(buf.length, 0);
     res.write(len);
@@ -67,6 +72,13 @@ export async function converse(req: Request, res: Response) {
     // Make per-turn context available to tools (e.g. weather fallback).
     setUserContext({ location: userLocation });
 
+    // Let sub-agents push throttled status lines into this same TTS stream.
+    // Cleared in the finally block so later turns can't bleed narration into
+    // an already-closed response.
+    setNarrator(async (sentence: string) => {
+      await emit(sentence.trim());
+    });
+
     appendTurn("user", text);
 
     // Build initial messages, attaching the webcam frame to the current user turn.
@@ -85,6 +97,10 @@ export async function converse(req: Request, res: Response) {
     });
 
     let fullReply = "";
+    // Tracks tool calls whose results indicate failure so we can annotate the
+    // stored assistant turn. Without this, a "I deleted it" lie gets persisted
+    // and reinforces itself on subsequent turns.
+    const unresolvedIssues: string[] = [];
     const MAX_ITERATIONS = 15; // agentic browser tasks easily need 8-10 tool calls
 
     for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
@@ -135,6 +151,7 @@ export async function converse(req: Request, res: Response) {
         if (risk === "destructive" && !isConfirmation(text)) {
           console.log(`[tool] ⛔ HOLD ${t.name} (destructive, no confirmation in user text)`);
           const content = safetyHoldMessage(t.name, t.input as Record<string, unknown>);
+          unresolvedIssues.push(`${t.name} was HELD pending confirmation and did NOT execute`);
           return { type: "tool_result" as const, tool_use_id: t.id, content };
         }
 
@@ -154,10 +171,14 @@ export async function converse(req: Request, res: Response) {
         if (authErr) {
           const service = t.name.replace(/^mcp__/, "").split("__")[0];
           console.error(`[auth] 🔴 ${t.name} failed with ${authErr}. Fix: npm --workspace backend run auth -- ${service}`);
+          unresolvedIssues.push(`${t.name} failed with ${authErr} and did NOT execute`);
           return {
             type: "tool_result" as const, tool_use_id: t.id,
             content: `AUTH_ERROR: ${authErr}. The ${service} integration needs re-authorization. Tell Ris: "The ${service} connection needs re-auth — run 'npm run auth -- ${service}' in the terminal." Do NOT retry this tool.`,
           };
+        }
+        if (looksLikeFailure(content)) {
+          unresolvedIssues.push(`${t.name} returned an error — action did NOT complete`);
         }
         return { type: "tool_result" as const, tool_use_id: t.id, content };
       }));
@@ -174,7 +195,19 @@ export async function converse(req: Request, res: Response) {
     if (tail) pending.push(emit(tail));
 
     await Promise.all(pending);
-    if (fullReply.trim()) appendTurn("assistant", fullReply.trim());
+
+    // Persist the assistant turn. If any tool was held or failed and never
+    // resolved this turn, append a system note so the next turn doesn't
+    // treat today's spoken reply as evidence that the action happened.
+    if (fullReply.trim()) {
+      let stored = fullReply.trim();
+      if (unresolvedIssues.length > 0) {
+        const note = `[SYSTEM NOTE — not spoken: ${unresolvedIssues.join("; ")}. Any statement above claiming completion is INACCURATE. On the next turn, correct the record if the user references this action.]`;
+        stored = `${stored}\n\n${note}`;
+        console.warn(`[converse] annotated assistant turn with ${unresolvedIssues.length} unresolved issue(s)`);
+      }
+      appendTurn("assistant", stored);
+    }
 
     res.write(endFrame);
     res.end();
@@ -182,5 +215,7 @@ export async function converse(req: Request, res: Response) {
     console.error("[converse]", err);
     if (!res.headersSent) res.status(500).json({ error: (err as Error).message });
     else res.end();
+  } finally {
+    setNarrator(null);
   }
 }

@@ -1,0 +1,52 @@
+{
+  "servers": {
+    "memory": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory"],
+      "env": {
+        "MEMORY_FILE_PATH": "/app/backend/data/.memory.jsonl"
+      },
+      "description": "Persistent knowledge graph."
+    },
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.87", "--headless"],
+      "description": "Headless browser automation (container variant)."
+    },
+    "gmail": {
+      "command": "npx",
+      "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
+      "env": {
+        "GMAIL_OAUTH_PATH": "/app/backend/google-oauth.json",
+        "GMAIL_CREDENTIALS_PATH": "/app/backend/.gmail-mcp/credentials.json"
+      },
+      "description": "Gmail (uses pre-authed token mounted from host)."
+    },
+    "calendar": {
+      "command": "npx",
+      "args": ["-y", "@cocal/google-calendar-mcp@2.8.1"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "/app/backend/google-oauth-desktop.json"
+      },
+      "description": "Google Calendar."
+    },
+    "workspace_docs": {
+      "command": "npx",
+      "args": ["-y", "google-workspace-mcp@2.4.0", "serve"],
+      "env": {
+        "GOOGLE_OAUTH_CREDENTIALS": "/app/backend/google-oauth-desktop.json"
+      },
+      "description": "Google Workspace (Docs/Sheets/Slides/Forms)."
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github@2025.1.23"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}",
+        "GITHUB_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      },
+      "includeTools": ["get_*", "list_*", "search_*"],
+      "description": "GitHub (READ-ONLY)."
+    }
+  }
+}

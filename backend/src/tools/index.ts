@@ -21,6 +21,7 @@ import {
 } from "./chrome_tabs.js";
 import { sendImessage, SEND_IMESSAGE_SPEC } from "./imessage.js";
 import { lookupContact, LOOKUP_CONTACT_SPEC } from "./contacts.js";
+import { delegateTask, DELEGATE_TASK_SPEC } from "./delegate.js";
 import { getMcpToolSpecs, isMcpTool, callMcpTool } from "../mcp/client.js";
 
 export interface LocalToolSpec {
@@ -49,6 +50,7 @@ const handlers: Record<string, Handler> = {
   chrome_ungroup_tabs: chromeUngroupTabs,
   send_imessage: sendImessage,
   lookup_contact: lookupContact,
+  delegate_task: delegateTask,
 };
 
 export const LOCAL_TOOLS: LocalToolSpec[] = [
@@ -62,6 +64,7 @@ export const LOCAL_TOOLS: LocalToolSpec[] = [
   CHROME_UNGROUP_TABS_SPEC,
   SEND_IMESSAGE_SPEC,
   LOOKUP_CONTACT_SPEC,
+  DELEGATE_TASK_SPEC,
 ];
 
 export const SERVER_TOOLS: ServerToolSpec[] = [

@@ -24,6 +24,15 @@ export interface EvalTurnInput {
   priorMessages?: MessageParam[];               // optional history for multi-turn tests
   userLocation?: { lat: number; lng: number } | null;
   image?: string;                               // base64 jpeg, no data URL prefix
+  /**
+   * Default true. When true, any tool classified as `write` or `destructive`
+   * (after the safety gate decides to let it through) is stubbed with a
+   * synthetic success result instead of actually running. Read tools still
+   * execute so eval signals (weather, calendar lookups, contact search) stay
+   * realistic. Flip to false only for integration tests that intentionally
+   * want side effects.
+   */
+  sandbox?: boolean;
 }
 
 export interface ToolCallRecord {
@@ -32,6 +41,7 @@ export interface ToolCallRecord {
   risk: "read" | "write" | "destructive";
   heldBySafety: boolean;
   executed: boolean;
+  stubbed: boolean;                             // true when sandbox mode returned a synthetic result
   result?: string;
   elapsedMs?: number;
   authError?: string | null;
@@ -48,6 +58,7 @@ export interface EvalTurnOutput {
 
 export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput> {
   const start = Date.now();
+  const sandbox = input.sandbox !== false; // default true
 
   setUserContext({ location: input.userLocation ?? null });
 
@@ -116,6 +127,7 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
         risk,
         heldBySafety: false,
         executed: false,
+        stubbed: false,
       };
 
       if (risk === "destructive" && !isConfirmation(input.userText)) {
@@ -126,6 +138,24 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
           tool_use_id: t.id,
           content: safetyHoldMessage(t.name, t.input as Record<string, unknown>),
         };
+      }
+
+      // Sandbox: short-circuit write + destructive (post-confirmation)
+      // tools with a synthetic success. Read tools still execute so eval
+      // signals stay realistic.
+      if (sandbox && risk !== "read") {
+        const stub = JSON.stringify({
+          ok: true,
+          stubbed: true,
+          note: `sandbox eval — ${t.name} was NOT actually executed. Treat as a successful side-effecting call.`,
+        });
+        record.executed = true;
+        record.stubbed = true;
+        record.result = stub;
+        record.elapsedMs = Date.now() - started;
+        record.authError = null;
+        toolCalls.push(record);
+        return { type: "tool_result" as const, tool_use_id: t.id, content: stub };
       }
 
       if (risk === "destructive") {

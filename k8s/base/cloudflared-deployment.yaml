@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  labels: { app: cloudflared }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: cloudflared }
+  template:
+    metadata:
+      labels: { app: cloudflared }
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:latest
+          # Quick Tunnel: no account, no token, no domain. URL is printed in
+          # logs on startup (`kubectl logs -f deploy/cloudflared`) and looks
+          # like https://<random>.trycloudflare.com. Swap to the token form
+          # below once you have a domain on Cloudflare.
+          args:
+            - tunnel
+            - --no-autoupdate
+            - --url
+            - http://frontend:80
+          # For a named (persistent) tunnel instead, remove the args above
+          # and use:
+          #   args: ["tunnel", "--no-autoupdate", "run"]
+          #   env:
+          #     - name: TUNNEL_TOKEN
+          #       valueFrom:
+          #         secretKeyRef: { name: gideon-env, key: TUNNEL_TOKEN }
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits:   { cpu: "500m", memory: "256Mi" }

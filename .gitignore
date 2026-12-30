@@ -19,5 +19,6 @@ backend/google-oauth-desktop.json
 backend/.gmail-mcp/
 backend/.google-calendar-mcp/
 backend/.gdrive-mcp/
+backend/.chrome-profile/
 backend/evals/reports/
 Gideon.app/

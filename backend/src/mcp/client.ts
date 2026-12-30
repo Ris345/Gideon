@@ -78,9 +78,30 @@ async function spawnServer(serverName: string, s: ServerConfig) {
     command: s.command,
     args: s.args ?? [],
     env: { ...process.env, ...expandedEnv } as Record<string, string>,
+    stderr: "pipe",
   });
   const client = new Client({ name: `gideon-${serverName}`, version: "0.0.0" }, { capabilities: {} });
-  await client.connect(transport);
+
+  // Capture the subprocess's stderr so a crash at boot gives us a real
+  // error message instead of the cryptic "Connection closed". stderr can
+  // arrive after `connect()` throws — we buffer and attach to any thrown
+  // error so the catch in initMcp() can surface it.
+  const stderrBuf: string[] = [];
+  transport.stderr?.on("data", (chunk: Buffer) => {
+    const text = chunk.toString("utf8");
+    stderrBuf.push(text);
+    // Also echo immediately so operators see crash output as it streams.
+    for (const line of text.split("\n")) {
+      if (line.trim()) console.error(`[mcp:${serverName}] ${line}`);
+    }
+  });
+
+  try {
+    await client.connect(transport);
+  } catch (err) {
+    const tail = stderrBuf.join("").trim().split("\n").slice(-5).join(" | ");
+    throw new Error(`${(err as Error).message}${tail ? ` — stderr: ${tail}` : ""}`);
+  }
 
   const listed = await client.listTools();
   const matches = (name: string, globs: string[]) =>
@@ -117,9 +138,37 @@ export function isMcpTool(name: string): boolean {
   return name.startsWith(PREFIX);
 }
 
+function blockYouTubeInPlaywright(
+  toolName: string,
+  input: Record<string, unknown>,
+): string | null {
+  if (toolName !== "mcp__playwright__browser_navigate") return null;
+  const url = typeof input.url === "string" ? input.url : "";
+  if (!url) return null;
+  let host: string;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
+  const isYT =
+    host === "www.youtube.com" ||
+    host === "youtube.com" ||
+    host === "m.youtube.com" ||
+    host === "youtu.be";
+  if (!isYT) return null;
+  console.log(`[yt-block] refused playwright navigate to ${url}`);
+  return (
+    `REFUSED: playwright must not open YouTube (it serves unskippable ads to sandbox browsers). ` +
+    `Instead: use web_search to find the YouTube URL, then call chrome_new_tab with that URL ` +
+    `to open it in Ris's real Chrome.`
+  );
+}
+
 export async function callMcpTool(name: string, input: Record<string, unknown>): Promise<string> {
   const reg = toolRegistry.get(name);
   if (!reg) return JSON.stringify({ error: `no mcp tool registered: ${name}` });
+  // Guard against playwright navigating to YouTube — the sandbox Chromium gets
+  // served unskippable ads. Refuse the call with an instruction nudging the
+  // orchestrator toward chrome_new_tab + web_search instead.
+  const block = blockYouTubeInPlaywright(name, input);
+  if (block) return block;
   try {
     const result = await reg.client.callTool({ name: reg.originalName, arguments: input });
     // MCP results come back as an array of content blocks; stringify text blocks.

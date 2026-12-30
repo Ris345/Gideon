@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels: { app: backend }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: backend }
+  template:
+    metadata:
+      labels: { app: backend }
+    spec:
+      containers:
+        - name: backend
+          image: head-machine-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8787
+          envFrom:
+            - secretRef: { name: gideon-env }
+          env:
+            - name: PORT
+              value: "8787"
+          volumeMounts:
+            - name: state
+              mountPath: /app/backend/data
+            - name: google-creds
+              mountPath: /app/backend/google-oauth.json
+              subPath: google-oauth.json
+              readOnly: true
+            - name: google-creds
+              mountPath: /app/backend/google-oauth-desktop.json
+              subPath: google-oauth-desktop.json
+              readOnly: true
+            - name: google-creds
+              mountPath: /app/backend/.gmail-mcp/credentials.json
+              subPath: gmail-credentials.json
+              readOnly: true
+          readinessProbe:
+            httpGet: { path: /api/health, port: 8787 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8787 }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+      volumes:
+        - name: state
+          persistentVolumeClaim: { claimName: gideon-state }
+        - name: google-creds
+          secret:
+            secretName: gideon-google-creds
