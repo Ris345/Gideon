@@ -27,6 +27,11 @@ const DESTRUCTIVE_PATTERNS: RegExp[] = [
   /\bforward\b/i,
   /\bshare\b/i,           // sharing a Drive file externally
   /\brevoke\b/i,
+  // Filesystem writes that change existing file location/contents on the user's
+  // Mac. Not strictly destructive (the data is preserved) but user wants
+  // explicit verbal confirmation on every move/copy of their own files.
+  /\bmove\b/i,
+  /\bcopy\b/i,
 ];
 
 // Write = reversible local changes (create event, draft email, label, update).

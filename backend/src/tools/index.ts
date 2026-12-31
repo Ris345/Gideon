@@ -22,6 +22,29 @@ import {
 import { sendImessage, SEND_IMESSAGE_SPEC } from "./imessage.js";
 import { lookupContact, LOOKUP_CONTACT_SPEC } from "./contacts.js";
 import { delegateTask, DELEGATE_TASK_SPEC } from "./delegate.js";
+import {
+  openApp, focusApp, listRunningApps, quitApp,
+  OPEN_APP_SPEC, FOCUS_APP_SPEC, LIST_RUNNING_APPS_SPEC, QUIT_APP_SPEC,
+} from "./apps.js";
+import {
+  getVolume, setVolume, setMute, getClipboard, setClipboard, notify, screenshotToClipboard,
+  GET_VOLUME_SPEC, SET_VOLUME_SPEC, SET_MUTE_SPEC, GET_CLIPBOARD_SPEC, SET_CLIPBOARD_SPEC,
+  NOTIFY_SPEC, SCREENSHOT_TO_CLIPBOARD_SPEC,
+} from "./system.js";
+import {
+  musicPlay, musicPause, musicNext, musicPrevious, musicNowPlaying,
+  finderReveal, safariOpenUrl, safariListTabs, mailCountUnread,
+  MUSIC_PLAY_SPEC, MUSIC_PAUSE_SPEC, MUSIC_NEXT_SPEC, MUSIC_PREVIOUS_SPEC, MUSIC_NOW_PLAYING_SPEC,
+  FINDER_REVEAL_SPEC, SAFARI_OPEN_URL_SPEC, SAFARI_LIST_TABS_SPEC, MAIL_COUNT_UNREAD_SPEC,
+} from "./applescript_apps.js";
+import {
+  readFileTool, listDir, searchFiles,
+  READ_FILE_SPEC, LIST_DIR_SPEC, SEARCH_FILES_SPEC,
+} from "./fs_read.js";
+import {
+  moveFile, copyFile, createDir,
+  MOVE_FILE_SPEC, COPY_FILE_SPEC, CREATE_DIR_SPEC,
+} from "./fs_write.js";
 import { getMcpToolSpecs, isMcpTool, callMcpTool } from "../mcp/client.js";
 
 export interface LocalToolSpec {
@@ -51,6 +74,37 @@ const handlers: Record<string, Handler> = {
   send_imessage: sendImessage,
   lookup_contact: lookupContact,
   delegate_task: delegateTask,
+  // mac apps
+  open_app: openApp,
+  focus_app: focusApp,
+  list_running_apps: listRunningApps,
+  quit_app: quitApp,
+  // mac system
+  get_volume: getVolume,
+  set_volume: setVolume,
+  set_mute: setMute,
+  get_clipboard: getClipboard,
+  set_clipboard: setClipboard,
+  notify: notify,
+  screenshot_to_clipboard: screenshotToClipboard,
+  // applescript per-app
+  music_play: musicPlay,
+  music_pause: musicPause,
+  music_next: musicNext,
+  music_previous: musicPrevious,
+  music_now_playing: musicNowPlaying,
+  finder_reveal: finderReveal,
+  safari_open_url: safariOpenUrl,
+  safari_list_tabs: safariListTabs,
+  mail_count_unread: mailCountUnread,
+  // read-only filesystem
+  read_file: readFileTool,
+  list_dir: listDir,
+  search_files: searchFiles,
+  // filesystem writes (SAFETY_HOLD on move/copy, free on create_dir)
+  move_file: moveFile,
+  copy_file: copyFile,
+  create_dir: createDir,
 };
 
 export const LOCAL_TOOLS: LocalToolSpec[] = [
@@ -65,6 +119,18 @@ export const LOCAL_TOOLS: LocalToolSpec[] = [
   SEND_IMESSAGE_SPEC,
   LOOKUP_CONTACT_SPEC,
   DELEGATE_TASK_SPEC,
+  // mac apps
+  OPEN_APP_SPEC, FOCUS_APP_SPEC, LIST_RUNNING_APPS_SPEC, QUIT_APP_SPEC,
+  // mac system
+  GET_VOLUME_SPEC, SET_VOLUME_SPEC, SET_MUTE_SPEC,
+  GET_CLIPBOARD_SPEC, SET_CLIPBOARD_SPEC, NOTIFY_SPEC, SCREENSHOT_TO_CLIPBOARD_SPEC,
+  // applescript per-app
+  MUSIC_PLAY_SPEC, MUSIC_PAUSE_SPEC, MUSIC_NEXT_SPEC, MUSIC_PREVIOUS_SPEC, MUSIC_NOW_PLAYING_SPEC,
+  FINDER_REVEAL_SPEC, SAFARI_OPEN_URL_SPEC, SAFARI_LIST_TABS_SPEC, MAIL_COUNT_UNREAD_SPEC,
+  // read-only filesystem
+  READ_FILE_SPEC, LIST_DIR_SPEC, SEARCH_FILES_SPEC,
+  // filesystem writes
+  MOVE_FILE_SPEC, COPY_FILE_SPEC, CREATE_DIR_SPEC,
 ];
 
 export const SERVER_TOOLS: ServerToolSpec[] = [
