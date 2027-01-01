@@ -1,5 +1,6 @@
 import "./config";
 import * as THREE from "three";
+import { createListener } from "./handsFree";
 import { watchThumbs, type Thumb } from "./gestures";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -456,10 +457,16 @@ async function run() {
   // Stays true from the moment recording starts until playback finishes.
   // Blocks a second turn starting while the first is still mid-pipeline.
   let turnActive = false;
+  // Bumped when a turn starts or is interrupted, so a stale turn can tell it
+  // has been superseded and must not speak or clear the new turn's state.
+  let turnSeq = 0;
 
   async function ensureMic(): Promise<MediaStream> {
     if (micStream) return micStream;
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false,
+    });
     return micStream;
   }
 
@@ -483,10 +490,10 @@ async function run() {
     return wait;
   }
 
-  async function sendTurn(audio: Blob) {
+  async function sendTurn(audio: Blob, seq: number) {
     const captureMs = Math.round(performance.now() - captureStart);
     const fd = new FormData();
-    fd.append("audio", audio, "clip.webm");
+    fd.append("audio", audio, audio.type === "audio/wav" ? "clip.wav" : "clip.webm");
 
     diag.ptt = "transcribing"; updateDiag();
     const sttT = performance.now();
@@ -494,10 +501,13 @@ async function run() {
     if (!sttRes.ok) throw new Error(`stt http ${sttRes.status}`);
     const { text } = await sttRes.json() as { text: string };
     const sttMs = Math.round(performance.now() - sttT);
+    if (seq !== turnSeq) return; // interrupted while transcribing
     diag.heard = text.slice(0, 60);
 
     if (!text.trim()) { diag.ptt = "heard nothing"; updateDiag(); return; }
 
+    rateableTurn = null; // new turn: the previous reply is no longer rateable
+    rateableUntil = Infinity;
     diag.ptt = "thinking+speaking"; updateDiag();
     const convT = performance.now();
     (window as any).__ttsStart = convT;
@@ -525,6 +535,7 @@ async function run() {
         stopSpeech();
         if (streamAbort) streamAbort.abort();
         turnActive = false;
+        turnSeq++;
         rateableUntil = performance.now() + RATE_WINDOW_MS;
         diag.ptt = "interrupted"; updateDiag();
         return;
@@ -532,8 +543,7 @@ async function run() {
       if (spaceHeld) return;
       spaceHeld = true;
       turnActive = true;
-      rateableTurn = null; // new turn: the previous reply is no longer rateable
-      rateableUntil = Infinity;
+      turnSeq++;
       try { pttPromise = (await beginRecording()).wait; }
       catch (err) { diag.err = (err as Error).message; updateDiag(); spaceHeld = false; turnActive = false; }
     }
@@ -553,6 +563,11 @@ async function run() {
         diag.ptt = `history cleared (${j.cleared})`;
         updateDiag();
       } catch (err) { diag.err = (err as Error).message; updateDiag(); }
+    } else if (e.key === "h") {
+      handsFree = !handsFree;
+      localStorage.setItem("gideon.handsFree", handsFree ? "on" : "off");
+      diag.mic = handsFree ? "starting" : "off (h)";
+      updateDiag();
     } else if (e.key === "v") {
       visionEnabled = !visionEnabled;
       diag.vision = visionEnabled ? "on" : "off";
@@ -566,17 +581,55 @@ async function run() {
     e.preventDefault();
     spaceHeld = false;
     if (!pttPromise || !recorder) { turnActive = false; return; }
+    const wait = pttPromise;
+    pttPromise = null;
+    await runTurn(async () => finishRecording(wait));
+  });
+
+  async function runTurn(getAudio: () => Promise<Blob>) {
+    const seq = ++turnSeq;
+    turnActive = true;
     try {
-      const blob = await finishRecording(pttPromise);
-      pttPromise = null;
-      await sendTurn(blob);
+      await sendTurn(await getAudio(), seq);
     } catch (err) {
-      diag.ptt = "error";
-      diag.err = (err as Error).message;
-      updateDiag();
+      if (seq === turnSeq) {
+        diag.ptt = "error";
+        diag.err = (err as Error).message;
+        updateDiag();
+      }
     } finally {
-      turnActive = false;
+      if (seq === turnSeq) turnActive = false;
     }
+  }
+
+  // --- Hands-free listening (default on; "h" mutes it, Space still works) ---
+  let handsFree = localStorage.getItem("gideon.handsFree") !== "off";
+  let busyUntil = 0; // short gap after Gideon stops, so she doesn't hear her own tail
+  function shouldListen(): boolean {
+    const now = performance.now();
+    if (turnActive || speaking) busyUntil = now + 300;
+    return handsFree && audioCtx.state === "running" && now >= busyUntil;
+  }
+  // Browsers may keep audio suspended until the first click or key press.
+  const unlockAudio = () => { if (audioCtx.state === "suspended") void audioCtx.resume(); };
+  window.addEventListener("pointerdown", unlockAudio);
+  window.addEventListener("keydown", unlockAudio);
+  diag.mic = !handsFree ? "off (h)" : audioCtx.state === "running" ? "starting" : "click once to start";
+  updateDiag();
+
+  createListener({
+    audioContext: audioCtx,
+    getStream: ensureMic,
+    shouldListen,
+    onState: (state) => { diag.mic = handsFree ? state : "off (h)"; updateDiag(); },
+    onUtterance: (wav) => {
+      captureStart = performance.now();
+      void runTurn(async () => wav);
+    },
+  }).catch((err) => {
+    diag.mic = "hands-free unavailable, hold space";
+    updateDiag();
+    console.warn("hands-free unavailable:", err);
   });
 
   // --- Render loop ---

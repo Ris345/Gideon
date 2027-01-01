@@ -16,7 +16,7 @@ import { anthropic } from "../clients/anthropic.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
-import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
+import { classifyTool, SafetyGate, safetyHoldMessage } from "../safety.js";
 import { detectAuthError } from "../auth/health.js";
 
 export interface EvalTurnInput {
@@ -76,6 +76,7 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
     : { role: "user", content: input.userText };
 
   let messages: MessageParam[] = [...history, currentUser];
+  const gate = new SafetyGate().beginTurn(input.userText);
 
   const toolCalls: ToolCallRecord[] = [];
   let fullReply = "";
@@ -130,7 +131,7 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
         stubbed: false,
       };
 
-      if (risk === "destructive" && !isConfirmation(input.userText)) {
+      if (!gate.allow(t.name, t.input as Record<string, unknown>)) {
         record.heldBySafety = true;
         toolCalls.push(record);
         return {

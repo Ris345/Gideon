@@ -22,10 +22,13 @@ export async function stt(req: Request, res: Response) {
       model: config.sttModel,
       file: upload,
       response_format: "verbose_json",
-    }) as { text?: string; duration?: number };
+    }) as { text?: string; duration?: number; segments?: Array<{ no_speech_prob: number }> };
     if (typeof result.duration === "number") recordStt(result.duration);
     res.setHeader("X-STT-Elapsed-Ms", String(Date.now() - t0));
-    res.json({ text: result.text ?? "" });
+    // Whisper invents phrases ("Thank you.") for noise; drop clips it doubts.
+    const segments = result.segments ?? [];
+    const noise = segments.length > 0 && segments.every((s) => s.no_speech_prob > 0.6);
+    res.json({ text: noise ? "" : result.text ?? "" });
   } catch (err) {
     const msg = (err as Error).message ?? "";
     // Whisper rejecting undecodable audio isn't a server crash — treat as silence.

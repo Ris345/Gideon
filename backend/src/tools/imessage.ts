@@ -11,9 +11,9 @@ export const SEND_IMESSAGE_SPEC: LocalToolSpec = {
   description:
     "Send an iMessage or SMS to a phone number or email handle via the macOS " +
     "Messages app. 'service' defaults to iMessage (blue) — use 'SMS' only when " +
-    "the recipient doesn't have iMessage. Destructive: Ris must verbally " +
-    "confirm (yes/confirm) BEFORE this is called. Read back recipient + full " +
-    "body first so he can catch mishearings.",
+    "the recipient doesn't have iMessage. Destructive: the first " +
+    "call is held, not sent. Read back recipient + full body, get a yes, then " +
+    "call again with the same arguments.",
   input_schema: {
     type: "object",
     properties: {

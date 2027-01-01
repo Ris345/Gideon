@@ -75,10 +75,16 @@ try {
   console.warn(`[assets] basis copy skipped:`, err?.message ?? err);
 }
 
-// MediaPipe's WASM runtime, served locally and always overwritten so it stays
-// in step with the installed package version.
-const mpSrc = resolve(here, "..", "node_modules", "@mediapipe", "tasks-vision", "wasm");
-const mpDst = resolve(here, "..", "frontend", "public", "mediapipe");
-await mkdir(mpDst, { recursive: true });
-for (const f of await readdir(mpSrc)) await copyFile(resolve(mpSrc, f), resolve(mpDst, f));
-console.log("[assets] copied mediapipe wasm");
+// Browser runtimes served locally. Always overwritten so they stay in step
+// with the installed package versions.
+const modules = resolve(here, "..", "node_modules");
+const publicDir = resolve(here, "..", "frontend", "public");
+async function copyInto(dir, from, files) {
+  await mkdir(resolve(publicDir, dir), { recursive: true });
+  for (const f of files) await copyFile(resolve(from, f), resolve(publicDir, dir, f));
+  console.log(`[assets] copied ${dir}/ (${files.length} files)`);
+}
+const mpWasm = resolve(modules, "@mediapipe", "tasks-vision", "wasm");
+await copyInto("mediapipe", mpWasm, await readdir(mpWasm));
+await copyInto("vad", resolve(modules, "@ricky0123", "vad-web", "dist"), ["silero_vad_v5.onnx", "vad.worklet.bundle.min.js"]);
+await copyInto("vad", resolve(modules, "onnxruntime-web", "dist"), ["ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"]);

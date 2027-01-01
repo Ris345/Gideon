@@ -10,6 +10,7 @@
 
 import { anthropic } from "../clients/anthropic.js";
 import { isMcpTool, callMcpTool } from "../mcp/client.js";
+import { classifyTool } from "../safety.js";
 import { recordLlm } from "../usage.js";
 import { narrate, narrateForced } from "./narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
@@ -102,6 +103,17 @@ export async function runAgent(
             type: "tool_result" as const,
             tool_use_id: t.id,
             content: `Tool "${t.name}" is not available to the ${spec.role} sub-agent.`,
+          };
+        }
+
+        // Sub-agents can't ask the user anything, so they never get to run
+        // destructive tools; the orchestrator must do it behind the gate.
+        if (classifyTool(t.name, input) === "destructive") {
+          console.warn(`[agent:${spec.role}] ⛔ refused ${t.name} (destructive)`);
+          return {
+            type: "tool_result" as const,
+            tool_use_id: t.id,
+            content: `REFUSED: "${t.name}" needs Ris's spoken confirmation, which sub-agents cannot obtain. It was NOT performed. Do not look for another way to do it. Finish what you can and report this action as still needing confirmation.`,
           };
         }
 

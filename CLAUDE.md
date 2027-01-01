@@ -90,6 +90,7 @@ frontend/
   src/
     main.ts                  # ONE file holds: render loop, head/particles, audio,
                              # STT upload, converse streaming, PTT, vision, geo, HUD
+    handsFree.ts             # open-mic speech detection (Silero VAD, local)
     gestures.ts              # webcam thumbs up/down detection (MediaPipe, local)
   public/
     models/facecap.glb       # Face Cap head model (fetched by npm run assets, gitignored)
@@ -106,6 +107,8 @@ frontend/
 
 | Key          | Action |
 |--------------|--------|
+| *(just talk)* | Hands-free: speech is detected, sent after ~1 s of silence |
+| **h**        | Hands-free listening on/off (remembered) |
 | **Space** (hold) | Record speech; release to send |
 | **Space** (tap during reply) | Interrupt — stops TTS immediately |
 | **t**        | Prompt for text, speak it via TTS (bypasses STT + LLM) |
@@ -120,6 +123,8 @@ frontend/
 - **Persona**: all in `backend/src/persona.ts`. One string. Edit to taste — no restart needed if backend was running (tsx watch picks it up).
 - **User context**: geolocation sent per request, injected into system prompt dynamically. Vision frame (if enabled) attaches only to the current user turn, never persisted.
 - **Feedback**: hold a thumbs up/down to the webcam for ~0.6 s while Gideon is talking or within 60 s after. Head flashes green/red. Recognition is local and works even with vision (`v`) off. Ratings persist to `backend/.gideon-feedback.json` (last 200); the latest 5 of each go into the system prompt. In-context steering, not training. `r` does not clear them. A thumbs up never counts as a SAFETY_HOLD confirmation.
+- **Safety gate** (`safety.ts`): destructive calls are always held first. A short "yes" on the next turn (within 2 min) approves only that exact call, once. Sub-agents can never run destructive tools.
+- **Hands-free**: the mic is ignored while Gideon is thinking or speaking, so interrupt with Space. All nearby speech is transcribed by Whisper while it is on.
 - **Cost accounting**: `backend/src/usage.ts` tracks LLM tokens, TTS chars, STT seconds with USD estimates. `GET /api/usage` returns current totals. HUD shows after each turn.
 
 ## Tool system

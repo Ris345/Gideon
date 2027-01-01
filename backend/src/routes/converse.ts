@@ -7,7 +7,7 @@ import { recordLlm, recordTts } from "../usage.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
-import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
+import { classifyTool, safetyGate, safetyHoldMessage } from "../safety.js";
 import { detectAuthError } from "../auth/health.js";
 import { beginExchange, completeExchange, feedbackPrompt } from "../feedback.js";
 import { setNarrator } from "../agents/narration.js";
@@ -83,7 +83,8 @@ export async function converse(req: Request, res: Response) {
     });
 
     appendTurn("user", text);
-    const basePrompt = SYSTEM_PROMPT + feedbackPrompt();
+    const gate = safetyGate.beginTurn(text);
+    const basePrompt = SYSTEM_PROMPT + feedbackPrompt() + gate.prompt;
     if (turnId) beginExchange(turnId, text);
 
     // Build initial messages, attaching the webcam frame to the current user turn.
@@ -152,9 +153,10 @@ export async function converse(req: Request, res: Response) {
         const started = Date.now();
         const risk = classifyTool(t.name, t.input as Record<string, unknown>);
 
-        // Safety gate: destructive calls need verbal confirmation on this turn.
-        if (risk === "destructive" && !isConfirmation(text)) {
-          console.log(`[tool] ⛔ HOLD ${t.name} (destructive, no confirmation in user text)`);
+        // Safety gate: destructive calls run only if this exact call was held
+        // last turn and the user has now said yes.
+        if (!gate.allow(t.name, t.input as Record<string, unknown>)) {
+          console.log(`[tool] ⛔ HOLD ${t.name} (destructive, not confirmed)`);
           const content = safetyHoldMessage(t.name, t.input as Record<string, unknown>);
           unresolvedIssues.push(`${t.name} was HELD pending confirmation and did NOT execute`);
           return { type: "tool_result" as const, tool_use_id: t.id, content };
