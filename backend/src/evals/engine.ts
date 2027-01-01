@@ -13,6 +13,8 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
+import { cachedMessages, cachedSystem } from "../promptCache.js";
+import { chooseStrategy } from "../strategy.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
@@ -89,14 +91,19 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
     ? `${SYSTEM_PROMPT}\n\nLive context:\n- The user is physically located at approximately latitude ${input.userLocation.lat.toFixed(4)}, longitude ${input.userLocation.lng.toFixed(4)}.`
     : SYSTEM_PROMPT;
 
+  const strategy = chooseStrategy(input.userText);
+  const evalContext = (systemWithContext.slice(SYSTEM_PROMPT.length) + strategy.prompt).trim();
   for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
     const stream = anthropic().messages.stream({
       model: config.claudeModel,
       max_tokens: 2000,
-      system: systemWithContext,
+      system: [...cachedSystem(SYSTEM_PROMPT), ...(evalContext ? [{ type: "text" as const, text: evalContext }] : [])],
+      ...(strategy.method === "plan" && iter === 0
+        ? { tool_choice: { type: "tool" as const, name: "make_plan" } }
+        : {}),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tools: getAllTools() as any,
-      messages,
+      messages: cachedMessages(messages),
     });
 
     stream.on("text", (delta: string) => { fullReply += delta; });
@@ -108,7 +115,8 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
     const finalMsg = await stream.finalMessage();
     lastStopReason = finalMsg.stop_reason ?? null;
     if (finalMsg.usage) {
-      totalInputTokens += finalMsg.usage.input_tokens;
+      totalInputTokens += finalMsg.usage.input_tokens +
+        (finalMsg.usage.cache_read_input_tokens ?? 0) + (finalMsg.usage.cache_creation_input_tokens ?? 0);
       totalOutputTokens += finalMsg.usage.output_tokens;
     }
 

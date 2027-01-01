@@ -13,6 +13,7 @@ export type Role = "user" | "assistant";
 export interface Turn { role: Role; content: string }
 
 const MAX_TURNS = 10;           // user/assistant pairs
+const KEEP_TURNS = 6;             // pairs kept when the cap is hit
 const MAX_CHARS_PER_TURN = 4000;
 const STORE_PATH = resolve(process.cwd(), ".gideon-history.json");
 
@@ -38,7 +39,9 @@ export function appendTurn(role: Role, content: string) {
   const trimmed = content.slice(0, MAX_CHARS_PER_TURN).trim();
   if (!trimmed) return;
   history.push({ role, content: trimmed });
-  while (history.length > MAX_TURNS * 2) history.shift();
+  // Trim several turns at once: dropping one per turn would change the start of
+  // the history every time and defeat prompt caching.
+  if (history.length > MAX_TURNS * 2) history.splice(0, history.length - KEEP_TURNS * 2 - 1);
   persist();
 }
 

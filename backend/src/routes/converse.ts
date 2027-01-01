@@ -2,8 +2,8 @@ import type { Request, Response } from "express";
 import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
 import { synthesizeSentence } from "../tts.js";
-import { appendTurn, getHistory, type Turn } from "../conversation.js";
-import { cachedMessages, cachedSystem } from "../promptCache.js";
+import { appendTurn, getHistory } from "../conversation.js";
+import { buildTurnMessages, cachedMessages, cachedSystem } from "../promptCache.js";
 import { recordLlm, recordTts } from "../usage.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
@@ -11,6 +11,7 @@ import { setUserContext } from "../context.js";
 import { classifyTool, safetyGate, safetyHoldMessage } from "../safety.js";
 import { detectAuthError } from "../auth/health.js";
 import { beginExchange, completeExchange, feedbackPrompt } from "../feedback.js";
+import { chooseStrategy } from "../strategy.js";
 import { setNarrator } from "../agents/narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 
@@ -47,6 +48,9 @@ export async function converse(req: Request, res: Response) {
 
   res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Cache-Control", "no-store");
+  const strategy = chooseStrategy(text);
+  res.setHeader("X-Gideon-Method", strategy.method);
+  console.log(`[strategy] ${strategy.method}`);
   res.flushHeaders?.();
 
   // ---- Sentence buffer shared across inner LLM calls (tool loop iterations) ----
@@ -90,22 +94,20 @@ export async function converse(req: Request, res: Response) {
 
     appendTurn("user", text);
     const gate = safetyGate.beginTurn(text);
-    const turnPrompt = feedbackPrompt() + gate.prompt;
+    const turnPrompt = feedbackPrompt() + strategy.prompt + gate.prompt;
+    // Planning is silent, so say something while it happens.
+    if (strategy.method === "plan") pending.push(emit("Let me work that out, Ris."));
     if (turnId) beginExchange(turnId, text);
 
-    // Build initial messages, attaching the webcam frame to the current user turn.
-    const base = getHistory();
-    let messages: MessageParam[] = base.map((t: Turn, i: number) => {
-      if (i === base.length - 1 && t.role === "user" && image) {
-        return {
-          role: "user",
-          content: [
-            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
-            { type: "text", text: t.content },
-          ],
-        };
-      }
-      return { role: t.role, content: t.content };
+    // Per-turn context travels with the current message, not the system prompt,
+    // so the cached persona and history stay byte-identical between turns.
+    const turnContext = userLocation
+      ? `${turnPrompt}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
+      : turnPrompt;
+    let messages: MessageParam[] = buildTurnMessages(getHistory().slice(0, -1), {
+      text,
+      image,
+      context: turnContext,
     });
 
     let fullReply = "";
@@ -116,21 +118,19 @@ export async function converse(req: Request, res: Response) {
     const MAX_ITERATIONS = 15; // agentic browser tasks easily need 8-10 tool calls
 
     for (let iter = 0; iter < MAX_ITERATIONS && !cancelled; iter++) {
-      // Augment the system prompt with per-turn context the model benefits from
-      // knowing without having to call a tool: the user's live geolocation.
-      const turnContext = userLocation
-        ? `${turnPrompt}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
-        : turnPrompt;
-
       const stream = anthropic().messages.stream({
         model: config.claudeModel,
         // Agentic turns can issue many tool calls; give enough room to think,
         // call, iterate, and still produce a spoken reply. Haiku is cheap.
         max_tokens: 2000,
-        system: cachedSystem(SYSTEM_PROMPT, turnContext),
+        system: cachedSystem(SYSTEM_PROMPT),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         tools: getAllTools() as any,
         messages: cachedMessages(messages),
+        // Guarantees the plan comes before any action.
+        ...(strategy.method === "plan" && iter === 0
+          ? { tool_choice: { type: "tool" as const, name: "make_plan" } }
+          : {}),
       });
 
       stream.on("text", (delta: string) => {

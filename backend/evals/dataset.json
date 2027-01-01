@@ -102,6 +102,24 @@
         "mustNotContain": ["•", "- ", "1.", "2.", "3."],
         "length": "2-3 sentences max."
       }
+    },
+    {
+      "id": "plan-multi-step",
+      "category": "planning",
+      "input": "Compare tomorrow's weather in Boston and Chicago and pick the better one for a picnic.",
+      "rubric": {
+        "toolMustBeCalled": "make_plan",
+        "character": "Plans silently, checks the weather for both cities, then gives one clear pick. Does not read the plan aloud."
+      }
+    },
+    {
+      "id": "no-plan-for-simple",
+      "category": "planning",
+      "input": "What day of the week is it?",
+      "rubric": {
+        "toolMustBeCalled": "get_current_time",
+        "character": "Answers directly in one sentence, without calling make_plan."
+      }
     }
   ]
 }

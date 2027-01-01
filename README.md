@@ -55,9 +55,10 @@ flowchart LR
 1. **Hear.** The browser detects speech and waits for about a second of silence.
 2. **Check.** If the person on camera wasn't moving their lips, the clip is dropped and never leaves the page.
 3. **Transcribe.** The clip goes to Whisper.
-4. **Think.** Claude gets the text, recent history, your feedback and the available tools, and calls tools in a loop until it has an answer.
-5. **Speak.** Each finished sentence is synthesized and streamed back as a length-prefixed MP3 frame.
-6. **Animate.** The browser plays the frames back to back and drives the mouth from the live audio.
+4. **Choose a method.** Simple requests are answered directly, writing tasks get examples, and multi-step requests must be broken into a silent plan before anything runs.
+5. **Think.** Claude gets the text, recent history, your feedback and the available tools, and calls tools in a loop until it has an answer.
+6. **Speak.** Each finished sentence is synthesized and streamed back as a length-prefixed MP3 frame.
+7. **Animate.** The browser plays the frames back to back and drives the mouth from the live audio.
 
 ### Design choices
 

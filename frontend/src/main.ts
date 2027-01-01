@@ -267,6 +267,9 @@ async function run() {
     });
     if (!res.ok || !res.body) throw new Error(`converse http ${res.status}`);
 
+    diag.method = res.headers.get("X-Gideon-Method") ?? "?";
+    updateDiag();
+
     speaking = true;
     const reader = res.body.getReader();
     let leftover = new Uint8Array(0);

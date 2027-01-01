@@ -11,6 +11,7 @@
  * surface as tool_use blocks we need to execute.
  */
 
+import { MAKE_PLAN_SPEC, makePlan } from "../strategy.js";
 import { getCurrentTime, GET_CURRENT_TIME_SPEC } from "./time.js";
 import { getWeather, GET_WEATHER_SPEC } from "./weather.js";
 import {
@@ -74,6 +75,7 @@ const handlers: Record<string, Handler> = {
   send_imessage: sendImessage,
   lookup_contact: lookupContact,
   delegate_task: delegateTask,
+  make_plan: makePlan,
   // mac apps
   open_app: openApp,
   focus_app: focusApp,
@@ -119,6 +121,7 @@ export const LOCAL_TOOLS: LocalToolSpec[] = [
   SEND_IMESSAGE_SPEC,
   LOOKUP_CONTACT_SPEC,
   DELEGATE_TASK_SPEC,
+  MAKE_PLAN_SPEC,
   // mac apps
   OPEN_APP_SPEC, FOCUS_APP_SPEC, LIST_RUNNING_APPS_SPEC, QUIT_APP_SPEC,
   // mac system
