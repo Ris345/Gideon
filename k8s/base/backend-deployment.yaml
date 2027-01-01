@@ -23,6 +23,8 @@ spec:
           env:
             - name: PORT
               value: "8787"
+            - name: GIDEON_FEEDBACK_PATH
+              value: /app/backend/data/.gideon-feedback.json
           volumeMounts:
             - name: state
               mountPath: /app/backend/data

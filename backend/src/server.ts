@@ -10,6 +10,7 @@ import { chat } from "./routes/chat.js";
 import { converse } from "./routes/converse.js";
 import { resetHistory } from "./routes/reset.js";
 import { usage } from "./routes/usage.js";
+import { feedback } from "./feedback.js";
 import { initMcp } from "./mcp/client.js";
 import { checkGoogleCreds } from "./auth/health.js";
 import { nextCommandHandler, resultHandler, enqueueCommand, extensionAlive } from "./chrome-bridge.js";
@@ -34,6 +35,7 @@ app.post("/api/chat", chat);
 app.post("/api/converse", converse);
 app.post("/api/reset", resetHistory);
 app.get("/api/usage", usage);
+app.post("/api/feedback", feedback);
 app.get("/api/chrome/next", nextCommandHandler);
 app.post("/api/chrome/result/:id", resultHandler);
 

@@ -9,6 +9,7 @@ import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
 import { classifyTool, isConfirmation, safetyHoldMessage } from "../safety.js";
 import { detectAuthError } from "../auth/health.js";
+import { beginExchange, completeExchange, feedbackPrompt } from "../feedback.js";
 import { setNarrator } from "../agents/narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 
@@ -24,7 +25,7 @@ function looksLikeFailure(content: string): boolean {
 }
 
 /**
- * POST /api/converse { text, image? }
+ * POST /api/converse { text, image?, location?, turnId? }
  *
  * Runs the full agentic loop (Claude → tools → Claude → ...) while streaming
  * TTS sentence-by-sentence back to the browser as length-prefixed MP3 frames.
@@ -36,6 +37,8 @@ export async function converse(req: Request, res: Response) {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   const image = typeof req.body?.image === "string" ? req.body.image : "";
   const loc = req.body?.location;
+  // Client-generated ID so a later thumbs up/down lands on the right reply.
+  const turnId = typeof req.body?.turnId === "string" ? req.body.turnId.slice(0, 64) : "";
   const userLocation = (loc && typeof loc.lat === "number" && typeof loc.lng === "number")
     ? { lat: loc.lat as number, lng: loc.lng as number }
     : null;
@@ -80,6 +83,8 @@ export async function converse(req: Request, res: Response) {
     });
 
     appendTurn("user", text);
+    const basePrompt = SYSTEM_PROMPT + feedbackPrompt();
+    if (turnId) beginExchange(turnId, text);
 
     // Build initial messages, attaching the webcam frame to the current user turn.
     const base = getHistory();
@@ -107,8 +112,8 @@ export async function converse(req: Request, res: Response) {
       // Augment the system prompt with per-turn context the model benefits from
       // knowing without having to call a tool: the user's live geolocation.
       const systemWithContext = userLocation
-        ? `${SYSTEM_PROMPT}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
-        : SYSTEM_PROMPT;
+        ? `${basePrompt}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
+        : basePrompt;
 
       const stream = anthropic().messages.stream({
         model: config.claudeModel,
@@ -207,6 +212,7 @@ export async function converse(req: Request, res: Response) {
         console.warn(`[converse] annotated assistant turn with ${unresolvedIssues.length} unresolved issue(s)`);
       }
       appendTurn("assistant", stored);
+      if (turnId) completeExchange(turnId, stored);
     }
 
     res.write(endFrame);

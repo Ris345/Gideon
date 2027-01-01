@@ -1,6 +1,7 @@
 // Downloads large binary assets that are deliberately not committed:
 //   - facecap.glb        (Face Cap head model, from three.js examples)
 //   - face_landmarker.task (MediaPipe FaceLandmarker model)
+//   - gesture_recognizer.task (MediaPipe thumbs up/down model)
 //
 // Safe to re-run; skips files that already exist with non-zero size.
 
@@ -20,6 +21,11 @@ const assets = [
     name: "face_landmarker.task",
     url: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
   },
+  {
+    name: "gesture_recognizer.task",
+    url: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+    optional: true, // the app runs without it, minus thumbs feedback
+  },
 ];
 
 await mkdir(modelsDir, { recursive: true });
@@ -34,12 +40,16 @@ for (const a of assets) {
     }
   } catch {}
   console.log(`[assets] fetching ${a.name}`);
-  const res = await fetch(a.url);
-  if (!res.ok) {
-    console.error(`[assets] ${a.name} failed: ${res.status} ${res.statusText}`);
+  let buf;
+  try {
+    const res = await fetch(a.url);
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (err) {
+    console.error(`[assets] ${a.name} failed: ${err.cause?.message ?? err.message}`);
+    if (a.optional) continue;
     process.exit(1);
   }
-  const buf = Buffer.from(await res.arrayBuffer());
   await writeFile(out, buf);
   console.log(`[assets] wrote ${a.name} (${buf.length} bytes)`);
 }
@@ -64,3 +74,11 @@ try {
 } catch (err) {
   console.warn(`[assets] basis copy skipped:`, err?.message ?? err);
 }
+
+// MediaPipe's WASM runtime, served locally and always overwritten so it stays
+// in step with the installed package version.
+const mpSrc = resolve(here, "..", "node_modules", "@mediapipe", "tasks-vision", "wasm");
+const mpDst = resolve(here, "..", "frontend", "public", "mediapipe");
+await mkdir(mpDst, { recursive: true });
+for (const f of await readdir(mpSrc)) await copyFile(resolve(mpSrc, f), resolve(mpDst, f));
+console.log("[assets] copied mediapipe wasm");

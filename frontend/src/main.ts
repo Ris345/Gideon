@@ -1,5 +1,6 @@
 import "./config";
 import * as THREE from "three";
+import { watchThumbs, type Thumb } from "./gestures";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -253,11 +254,12 @@ async function run() {
     diag.sentImage = image ? `${Math.round(image.length / 1024)} KB` : "no";
     updateDiag();
 
+    const turnId = crypto.randomUUID();
     streamAbort = new AbortController();
     const res = await fetch("/api/converse", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, image, location: userLocation }),
+      body: JSON.stringify({ text, image, location: userLocation, turnId }),
       signal: streamAbort.signal,
     });
     if (!res.ok || !res.body) throw new Error(`converse http ${res.status}`);
@@ -301,6 +303,7 @@ async function run() {
           streamedSources.push(src);
           scheduled++;
           if (!firstAudioAt) {
+            rateableTurn = turnId; // she has started talking: thumbs now count
             firstAudioAt = performance.now();
             diag.firstAudio = `${Math.round(firstAudioAt - (window as any).__ttsStart)} ms`;
             updateDiag();
@@ -332,6 +335,38 @@ async function run() {
     speaking = false;
     resetMouth();
     streamedSources = [];
+    if (rateableTurn === turnId) rateableUntil = performance.now() + RATE_WINDOW_MS;
+  }
+
+  // --- Thumbs up / down feedback on the latest reply ---
+  const RATE_WINDOW_MS = 60_000;
+  let rateableTurn: string | null = null;
+  let rateableUntil = Infinity;
+  let tintTimer = 0;
+
+  function tintHead(color: number) {
+    if (!points) return;
+    const mat = points.material as THREE.PointsMaterial;
+    mat.color.setHex(color);
+    clearTimeout(tintTimer);
+    tintTimer = window.setTimeout(() => mat.color.setHex(0x4fe3ff), 900);
+  }
+
+  async function sendFeedback(rating: Thumb) {
+    const turnId = rateableTurn;
+    if (!turnId) return;
+    try {
+      const res = await fetch("/api/feedback", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ turnId, rating }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `http ${res.status}`);
+      tintHead(rating === "up" ? 0x5dff9b : 0xff5d5d);
+      diag.feedback = rating === "up" ? "👍 saved" : "👎 saved";
+    } catch (err) {
+      diag.feedback = `not saved: ${(err as Error).message}`;
+    }
+    updateDiag();
   }
 
   // --- Geolocation (one-time ask, cached) ---
@@ -396,7 +431,21 @@ async function run() {
   }
 
   // Kick the camera off during startup so the stream is warm when the user talks.
-  ensureCam();
+  ensureCam().then(async () => {
+    if (!videoEl) return;
+    try {
+      await watchThumbs({
+        video: videoEl,
+        isActive: () => rateableTurn !== null && performance.now() < rateableUntil,
+        onThumb: sendFeedback,
+      });
+      diag.gestures = "on";
+    } catch (err) {
+      diag.gestures = "unavailable";
+      console.warn("gesture recognition unavailable:", err);
+    }
+    updateDiag();
+  });
 
   // --- Push-to-talk (spacebar) ---
   let recorder: MediaRecorder | null = null;
@@ -476,12 +525,15 @@ async function run() {
         stopSpeech();
         if (streamAbort) streamAbort.abort();
         turnActive = false;
+        rateableUntil = performance.now() + RATE_WINDOW_MS;
         diag.ptt = "interrupted"; updateDiag();
         return;
       }
       if (spaceHeld) return;
       spaceHeld = true;
       turnActive = true;
+      rateableTurn = null; // new turn: the previous reply is no longer rateable
+      rateableUntil = Infinity;
       try { pttPromise = (await beginRecording()).wait; }
       catch (err) { diag.err = (err as Error).message; updateDiag(); spaceHeld = false; turnActive = false; }
     }

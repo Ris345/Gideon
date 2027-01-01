@@ -6,7 +6,9 @@ Gideon.app
 frontend/public/models/*.glb
 frontend/public/models/*.task
 frontend/public/basis
+frontend/public/mediapipe
 backend/.gideon-history.json
+backend/.gideon-feedback.json
 backend/.memory.jsonl
 backend/.gmail-mcp
 backend/.google-calendar-mcp
