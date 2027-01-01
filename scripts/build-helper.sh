@@ -17,6 +17,12 @@ BUNDLE_NAME="Gideon"
 VERSION="0.1.0"
 SRC="scripts/helper.swift"
 
+# `npm run dev` passes --if-stale. Rebuilding changes the signature, which can
+# make macOS ask for permissions again, so only do it when the source changed.
+if [[ "${1:-}" == "--if-stale" && "$OUT/Contents/MacOS/Gideon" -nt "$SRC" && "$OUT/Contents/MacOS/Gideon" -nt "scripts/build-helper.sh" ]]; then
+  exit 0
+fi
+
 if ! command -v swiftc >/dev/null 2>&1; then
   cat >&2 <<EOF
 [helper] swiftc not found. Install Xcode Command Line Tools:
@@ -39,7 +45,7 @@ mkdir -p "$OUT/Contents/MacOS"
 
 # Compile the Swift CLI into the bundle's MacOS/ directory.
 swiftc -O -o "$OUT/Contents/MacOS/Gideon" "$SRC" \
-  -framework Foundation -framework Contacts
+  -framework Foundation -framework Contacts -framework AppKit -framework ScreenCaptureKit
 
 # Write Info.plist. Usage descriptions are what macOS shows in the TCC
 # prompts; without them the prompts are generic and sometimes rejected
@@ -56,7 +62,7 @@ cat > "$OUT/Contents/Info.plist" <<EOF
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>Gideon</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSContactsUsageDescription</key>
   <string>Gideon reads Contacts to resolve names into phone numbers for messaging.</string>

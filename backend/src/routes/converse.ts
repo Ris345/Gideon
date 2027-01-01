@@ -11,6 +11,7 @@ import { setUserContext } from "../context.js";
 import { classifyTool, safetyGate, safetyHoldMessage } from "../safety.js";
 import { detectAuthError } from "../auth/health.js";
 import { beginExchange, completeExchange, feedbackPrompt } from "../feedback.js";
+import { isLookTool, splitCapture } from "../tools/screen.js";
 import { chooseStrategy } from "../strategy.js";
 import { setNarrator } from "../agents/narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
@@ -111,6 +112,7 @@ export async function converse(req: Request, res: Response) {
     });
 
     let fullReply = "";
+    let announcedLook = false;
     // Tracks tool calls whose results indicate failure so we can annotate the
     // stored assistant turn. Without this, a "I deleted it" lie gets persisted
     // and reinforces itself on subsequent turns.
@@ -178,7 +180,12 @@ export async function converse(req: Request, res: Response) {
         if (risk === "destructive") {
           await new Promise((r) => setTimeout(r, 1500));
         }
-        const content = await runTool(t.name, t.input as Record<string, unknown>);
+        // Always say so out loud: looking at the screen must never be silent.
+        if (isLookTool(t.name) && !announcedLook) {
+          announcedLook = true;
+          pending.push(emit("Looking at your screen."));
+        }
+        const { text: content, blocks } = splitCapture(t.name, await runTool(t.name, t.input as Record<string, unknown>));
         console.log(`[tool] ← ${t.name} (${Date.now() - started}ms): ${content.slice(0, 180)}`);
         // Auth-error triage: catch broken tokens early so Gideon knows to apologize
         // instead of hallucinating, and the user sees the exact fix command.
@@ -195,7 +202,7 @@ export async function converse(req: Request, res: Response) {
         if (looksLikeFailure(content)) {
           unresolvedIssues.push(`${t.name} returned an error — action did NOT complete`);
         }
-        return { type: "tool_result" as const, tool_use_id: t.id, content };
+        return { type: "tool_result" as const, tool_use_id: t.id, content: blocks ?? content };
       }));
 
       messages = [

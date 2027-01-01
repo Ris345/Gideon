@@ -152,7 +152,7 @@ export async function runEvalTurn(input: EvalTurnInput): Promise<EvalTurnOutput>
       // Sandbox: short-circuit write + destructive (post-confirmation)
       // tools with a synthetic success. Read tools still execute so eval
       // signals stay realistic.
-      if (sandbox && risk !== "read") {
+      if (sandbox && (risk !== "read" || t.name.startsWith("look_at_"))) {
         const stub = JSON.stringify({
           ok: true,
           stubbed: true,

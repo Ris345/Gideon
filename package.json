@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n front,back -c cyan,magenta \"npm --workspace frontend run dev\" \"npm --workspace backend run dev\"",
-    "predev": "npm run assets",
+    "predev": "npm run assets && ./scripts/build-helper.sh --if-stale",
     "test": "node --import tsx --test tests/*.test.ts",
     "assets": "node scripts/fetch-assets.mjs",
     "build-helper": "./scripts/build-helper.sh",

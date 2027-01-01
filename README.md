@@ -13,6 +13,7 @@ Talk to it like a person: no wake button, no typing. Gideon hears you, thinks wi
 - **Hands-free conversation.** Just talk. Local voice detection finds your speech, and a webcam lip-movement check filters out music, TV and people off camera. Say "stop" to interrupt.
 - **A face that speaks.** A particle head whose mouth follows the audio as it plays. Replies stream sentence by sentence, so it starts talking before it has finished thinking.
 - **Sight on request.** "What am I holding?" attaches a webcam frame. Other questions don't.
+- **Sees your Mac when you ask.** "What's this error?" lists your windows and looks at the right one. It always says when it looks, and skips password managers, private windows and banking pages.
 - **Real actions.** macOS apps, volume, clipboard, files, Apple Music, iMessage, Contacts and Chrome tabs, plus Gmail, Calendar, Google Docs, GitHub and a browser through MCP.
 - **Learns what you like.** Hold a thumbs up or down to the camera. Recent ratings steer later replies through the prompt; no model is trained.
 - **Asks before it acts.** Sending, deleting, moving and copying are held until you say yes.
@@ -73,7 +74,7 @@ flowchart LR
 
 ## Getting started
 
-**You need:** macOS, Node.js 22+, Chrome, Xcode Command Line Tools (`xcode-select --install`), and [Anthropic](https://platform.claude.com) and [OpenAI](https://platform.openai.com) API keys with credit.
+**You need:** macOS 14+, Node.js 22+, Chrome, Xcode Command Line Tools (`xcode-select --install`), and [Anthropic](https://platform.claude.com) and [OpenAI](https://platform.openai.com) API keys with credit.
 
 ```sh
 git clone https://github.com/Ris345/Gideon.git
@@ -115,6 +116,7 @@ Remove any server you don't use from `backend/mcp.servers.json`. Fewer tools mea
 | Speech that passes the lip check | OpenAI, for transcription |
 | Messages, history, location, tool results | Anthropic |
 | Webcam frame | Anthropic, only for visual questions |
+| Window titles and screen captures | Anthropic, only when you ask about your screen; captures are never saved |
 | Reply text | OpenAI, for speech |
 | History, ratings, memory | Local files, gitignored |
 
