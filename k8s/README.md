@@ -6,8 +6,7 @@ Plain manifests + kustomize. Images are built with `docker build` and consumed i
 
 1. Enable Kubernetes in Docker Desktop (Settings → Kubernetes → Enable).
 2. Make sure `kubectl config current-context` is `docker-desktop`.
-3. Add `TUNNEL_TOKEN=eyJ...` to `backend/.env` (from Cloudflare Zero Trust → Tunnels; public hostname should point at `http://frontend.gideon.svc.cluster.local:80`).
-4. Make sure `backend/google-oauth.json`, `backend/google-oauth-desktop.json`, and `backend/.gmail-mcp/credentials.json` exist (or stub them if you'll skip Google MCP servers).
+3. Make sure `backend/google-oauth.json`, `backend/google-oauth-desktop.json`, and `backend/.gmail-mcp/credentials.json` exist (or stub them if you'll skip Google MCP servers).
 
 ## Build images into the local Docker daemon
 
@@ -27,7 +26,7 @@ kubectl -n gideon get all
 ```
 
 LAN check: http://localhost:30080
-Public: whatever hostname you mapped in the Cloudflare tunnel.
+Public access is off by default. Gideon has no login, so add one (e.g. Cloudflare Access) before uncommenting `cloudflared-deployment.yaml` in `base/kustomization.yaml`. That manifest starts a Quick Tunnel with a random public URL, which Access cannot protect; switch it to the token form shown in its comments first.
 
 ## Rebuild loop
 
@@ -42,7 +41,6 @@ kubectl -n gideon rollout restart deploy/backend
 
 ```sh
 kubectl -n gideon logs -f deploy/backend
-kubectl -n gideon logs -f deploy/cloudflared
 kubectl -n gideon exec -it deploy/backend -- sh
 ```
 

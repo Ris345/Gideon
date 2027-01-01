@@ -10,7 +10,9 @@ resources:
   - backend-service.yaml
   - frontend-deployment.yaml
   - frontend-service.yaml
-  - cloudflared-deployment.yaml
+  # Public tunnel, off by default. Gideon has no login, so add one (e.g.
+  # Cloudflare Access) before uncommenting this.
+  # - cloudflared-deployment.yaml
 
 ## These paths are symlinks that point back to backend/.env and
 ## backend/google-oauth*.json — kustomize refuses to read files above its

@@ -1,14 +1,11 @@
 # head-machine on Docker (homelab)
 
-Three services: `backend` (Express + MCP), `frontend` (nginx serving the built SPA + `/api/*` proxy), `cloudflared` (Cloudflare Tunnel for public HTTPS).
+Two services by default: `backend` (Express + MCP), `frontend` (nginx serving the built SPA + `/api/*` proxy). A third, `cloudflared`, is optional: see [Public access](#public-access-optional).
 
 ## One-time
 
 ```sh
 bash docker/setup.sh
-# Create a Cloudflare tunnel, add the token to backend/.env:
-#   TUNNEL_TOKEN=eyJ...
-# Point the tunnel's public hostname at service http://frontend:80
 ```
 
 ## Run
@@ -20,9 +17,16 @@ docker compose logs -f backend
 ```
 
 - LAN: http://localhost:8080
-- Public: whatever hostname you mapped in the Cloudflare tunnel
 
-Cloudflare terminates TLS, so mic/camera/geolocation work (secure context).
+Browsers allow the mic, camera and location only on `localhost` or HTTPS, so opening Gideon from another device needs HTTPS (a local reverse proxy with a certificate, or the tunnel below).
+
+## Public access (optional)
+
+**Gideon has no login.** Put one in front first, such as a Cloudflare Access policy, or anyone with the URL can use your API credit and connected accounts.
+
+1. Create a Cloudflare tunnel and add `TUNNEL_TOKEN=...` to `backend/.env`.
+2. Add an Access policy for the hostname, then point it at `http://frontend:80`.
+3. Run `docker compose --profile public up -d`.
 
 ## State
 

@@ -101,7 +101,6 @@ Remove any server you don't use from `backend/mcp.servers.json`. Fewer tools mea
 | Just talk | Send a message |
 | "Stop" | Interrupt (needs your face on camera) |
 | 👍 / 👎 to the camera | Rate the latest reply |
-| `Space` | Hold to talk; press during a reply to interrupt |
 | `h` | Hands-free on or off |
 | `v` | Sending webcam images on or off |
 | `s` / `p` / `t` | Silence / replay / speak typed text |
@@ -139,14 +138,14 @@ docker/, k8s/   container deployment
 
 ## Limitations
 
-- **There is no login.** Don't expose it publicly without putting authentication in front: anyone with the URL could spend your API credit and reach connected accounts. The Docker and Kubernetes setups include a Cloudflare tunnel.
+- **There is no login.** Don't expose it publicly without putting authentication in front: anyone with the URL could spend your API credit and reach connected accounts. The Cloudflare tunnel in the Docker and Kubernetes setups is off by default for this reason.
 - It serves one user, with one shared conversation.
 - The lip check confirms that *someone on camera* is talking, not *who*.
 - The safety gate classifies tools by name. It can't judge every click the browser agent makes on a website.
 
 ## Roadmap
 
-- [ ] Login for remote access
+- [ ] Homelab hosting, with a login in front of remote access
 - [ ] Morning briefing from calendar, email and weather
 - [ ] Spoken reminders and timers
 - [ ] "Hey Gideon" wake word and voice recognition
