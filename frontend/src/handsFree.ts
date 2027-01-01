@@ -17,11 +17,13 @@ export async function createListener(opts: {
   /** Polled: whether the mic should be listening right now. */
   shouldListen: () => boolean;
   onState: (state: "listening" | "hearing you" | "paused") => void;
-  onUtterance: (wav: Blob) => void;
+  /** startedAt is a performance.now() time just before speech was detected. */
+  onUtterance: (wav: Blob, startedAt: number) => void;
 }): Promise<void> {
   const { MicVAD, utils } = await import("@ricky0123/vad-web");
   // Absolute URL: Vite's dev server refuses root-relative module imports from public/.
   const assets = `${location.origin}/vad/`;
+  let startedAt = 0;
   const vad = await MicVAD.new({
     ...VAD_TUNING,
     model: "v5",
@@ -35,12 +37,15 @@ export async function createListener(opts: {
     resumeStream: async (stream) => stream,
     submitUserSpeechOnPause: false,
     startOnLoad: false,
-    onSpeechStart: () => opts.onState("hearing you"),
+    onSpeechStart: () => {
+      startedAt = performance.now() - VAD_TUNING.preSpeechPadMs;
+      opts.onState("hearing you");
+    },
     onVADMisfire: () => opts.onState("listening"),
     onSpeechEnd: (audio) => {
       opts.onState("listening");
       if (opts.shouldListen()) {
-        opts.onUtterance(new Blob([utils.encodeWAV(audio, 1, 16000, 1, 16)], { type: "audio/wav" }));
+        opts.onUtterance(new Blob([utils.encodeWAV(audio, 1, 16000, 1, 16)], { type: "audio/wav" }), startedAt);
       }
     },
   });

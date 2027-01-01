@@ -1,6 +1,7 @@
 import "./config";
 import * as THREE from "three";
 import { createListener } from "./handsFree";
+import { watchLips, type LipHistory } from "./lips";
 import { watchThumbs, type Thumb } from "./gestures";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -432,7 +433,8 @@ async function run() {
   }
 
   // Kick the camera off during startup so the stream is warm when the user talks.
-  ensureCam().then(async () => {
+  const camReady = ensureCam();
+  camReady.then(async () => {
     if (!videoEl) return;
     try {
       await watchThumbs({
@@ -617,12 +619,29 @@ async function run() {
   diag.mic = !handsFree ? "off (h)" : audioCtx.state === "running" ? "starting" : "click once to start";
   updateDiag();
 
+  // Only accept speech while the person on camera is moving their lips, so
+  // background music or TV is ignored. Without a camera, any speech counts.
+  let lips: LipHistory | null = null;
+  camReady.then(async () => {
+    if (videoEl) lips = await watchLips(videoEl, shouldListen);
+    diag.lips = lips ? "on" : "no camera: any voice counts";
+  }).catch((err) => {
+    diag.lips = "unavailable: any voice counts";
+    console.warn("lip check unavailable:", err);
+  }).finally(updateDiag);
+
   createListener({
     audioContext: audioCtx,
     getStream: ensureMic,
     shouldListen,
     onState: (state) => { diag.mic = handsFree ? state : "off (h)"; updateDiag(); },
-    onUtterance: (wav) => {
+    onUtterance: (wav, startedAt) => {
+      const verdict = lips?.during(startedAt, performance.now());
+      if (verdict) {
+        diag.lips = `${verdict.talking ? "you" : "ignored"}: ${verdict.reason} (${verdict.movement.toFixed(3)})`;
+        updateDiag();
+        if (!verdict.talking) return;
+      }
       captureStart = performance.now();
       void runTurn(async () => wav);
     },
