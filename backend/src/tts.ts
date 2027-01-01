@@ -11,7 +11,13 @@ import { config } from "./config.js";
 import { openai } from "./clients/openai.js";
 import { chatterboxSynthesize } from "./clients/replicate.js";
 
-export async function synthesizeSentence(text: string): Promise<Buffer> {
+/** Respell words the voice gets wrong. Affects audio only, never stored text. */
+export function forSpeech(text: string): string {
+  return text.replace(/\bRis\b/gi, "Riss"); // otherwise read as "Riz"
+}
+
+export async function synthesizeSentence(sentence: string): Promise<Buffer> {
+  const text = forSpeech(sentence);
   if (config.ttsProvider === "chatterbox") {
     try {
       return await chatterboxSynthesize(text);

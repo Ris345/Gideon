@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import { config } from "../config.js";
 import { openai } from "../clients/openai.js";
+import { forSpeech } from "../tts.js";
 
 export async function tts(req: Request, res: Response) {
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
@@ -17,7 +18,7 @@ export async function tts(req: Request, res: Response) {
     const mp3 = await openai().audio.speech.create({
       model: config.ttsModel,
       voice: config.ttsVoice as "alloy",
-      input: text,
+      input: forSpeech(text),
       response_format: "mp3",
       instructions: config.ttsInstructions,
     });
