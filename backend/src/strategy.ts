@@ -12,7 +12,7 @@ import type { LocalToolSpec } from "./tools/index.js";
 export type Method = "direct" | "examples" | "plan";
 export interface Strategy { method: Method; prompt: string }
 
-const PLANNING = /\b(plan|compare|figure out|work out|organi[sz]e|prioriti[sz]e|step by step|pros and cons|help me decide|strategy|prepare for|based on (that|what|my))\b/i;
+const PLANNING = /\b(plan|compare|analy[sz]e|figure out|work out|organi[sz]e|prioriti[sz]e|step by step|pros and cons|help me decide|strategy|prepare for|based on (that|what|my))\b/i;
 const WRITING = /\b(write|draft|compose|reword|rephrase|reply to|respond to|email|text|message|tell)\b/i;
 const ACTIONS = /\b(find|check|search|look up|open|close|send|text|email|message|tell|create|schedule|book|add|move|copy|play|remind|summari[sz]e|read|write|draft|get|set|pick)\b/gi;
 const JOINED = /\b(and|then|after that|also|before)\b|,/i;

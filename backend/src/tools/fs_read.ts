@@ -15,7 +15,7 @@ const HOME = homedir();
 const MAX_FILE_BYTES = 128 * 1024;
 
 /** Expand ~, resolve to absolute, and enforce "inside the user's home" policy. */
-function resolveAndCheck(input: string): string | null {
+export function resolveAndCheck(input: string): string | null {
   if (!input) return null;
   const expanded = input.startsWith("~")
     ? resolve(HOME, input.slice(input.startsWith("~/") ? 2 : 1))

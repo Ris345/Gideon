@@ -12,6 +12,7 @@
  */
 
 import { LIST_WINDOWS_SPEC, LOOK_AT_SCREEN_SPEC, LOOK_AT_WINDOW_SPEC, listWindows, lookAtScreen, lookAtWindow } from "./screen.js";
+import { LIST_OPEN_PDFS_SPEC, READ_PDF_SPEC, listOpenPdfs, readPdf } from "./pdf.js";
 import { MAKE_PLAN_SPEC, makePlan } from "../strategy.js";
 import { getCurrentTime, GET_CURRENT_TIME_SPEC } from "./time.js";
 import { getWeather, GET_WEATHER_SPEC } from "./weather.js";
@@ -77,6 +78,8 @@ const handlers: Record<string, Handler> = {
   lookup_contact: lookupContact,
   delegate_task: delegateTask,
   make_plan: makePlan,
+  list_open_pdfs: listOpenPdfs,
+  read_pdf: readPdf,
   list_windows: listWindows,
   look_at_window: lookAtWindow,
   look_at_screen: lookAtScreen,
@@ -126,6 +129,7 @@ export const LOCAL_TOOLS: LocalToolSpec[] = [
   LOOKUP_CONTACT_SPEC,
   DELEGATE_TASK_SPEC,
   MAKE_PLAN_SPEC,
+  LIST_OPEN_PDFS_SPEC, READ_PDF_SPEC,
   LIST_WINDOWS_SPEC, LOOK_AT_WINDOW_SPEC, LOOK_AT_SCREEN_SPEC,
   // mac apps
   OPEN_APP_SPEC, FOCUS_APP_SPEC, LIST_RUNNING_APPS_SPEC, QUIT_APP_SPEC,
