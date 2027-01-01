@@ -53,7 +53,12 @@ export async function converse(req: Request, res: Response) {
   let sentenceBuf = "";
   const pending: Promise<void>[] = [];
 
+  // The browser drops the connection on STOP: make no more calls after that.
+  let cancelled = false;
+  res.on("close", () => { if (!res.writableEnded) cancelled = true; });
+
   async function emit(sentence: string) {
+    if (cancelled) return;
     const buf = await synthesizeSentence(sentence);
     const len = Buffer.alloc(4);
     len.writeUInt32BE(buf.length, 0);
@@ -110,7 +115,7 @@ export async function converse(req: Request, res: Response) {
     const unresolvedIssues: string[] = [];
     const MAX_ITERATIONS = 15; // agentic browser tasks easily need 8-10 tool calls
 
-    for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
+    for (let iter = 0; iter < MAX_ITERATIONS && !cancelled; iter++) {
       // Augment the system prompt with per-turn context the model benefits from
       // knowing without having to call a tool: the user's live geolocation.
       const turnContext = userLocation
@@ -149,6 +154,8 @@ export async function converse(req: Request, res: Response) {
 
       const toolUses = finalMsg.content.filter((b): b is Extract<typeof b, { type: "tool_use" }> => b.type === "tool_use");
       if (toolUses.length === 0) break;
+
+      if (cancelled) break; // stopped before these tools ran
 
       const toolResults = await Promise.all(toolUses.map(async (t) => {
         const started = Date.now();

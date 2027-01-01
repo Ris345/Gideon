@@ -4,18 +4,28 @@
  * leaves the page once someone has actually spoken.
  */
 export const VAD_TUNING = {
-  positiveSpeechThreshold: 0.5,
-  negativeSpeechThreshold: 0.35,
+  positiveSpeechThreshold: 0.35, // sensitive: the lip check filters out music
+  negativeSpeechThreshold: 0.25,
   redemptionMs: 1000,  // silence that ends an utterance; raise if it cuts you off
   preSpeechPadMs: 400, // audio kept from before speech was detected
-  minSpeechMs: 200,    // short enough for a quick "yes"
+  minSpeechMs: 130,    // short enough for a quick "yes"
 };
+
+/** Is this someone telling Gideon to stop talking, rather than mentioning "stop"? */
+export function isStopCommand(text: string): boolean {
+  const words = text.toLowerCase().replace(/[^a-z' ]/g, " ").trim().split(/\s+/)
+    .filter((w) => !["gideon", "please", "ok", "okay", "hey", "now", "just"].includes(w));
+  return words.length > 0 && words.length <= 4 &&
+    /^(stop( (it|that|talking|speaking|stop))*|be quiet|quiet|shut up|enough|that's enough|cancel( that)?|never ?mind)$/.test(words.join(" "));
+}
 
 export async function createListener(opts: {
   audioContext: AudioContext;
   getStream: () => Promise<MediaStream>;
   /** Polled: whether the mic should be listening right now. */
   shouldListen: () => boolean;
+  /** True while only "stop" matters, so short phrases are handed over sooner. */
+  isBusy: () => boolean;
   onState: (state: "listening" | "hearing you" | "paused") => void;
   /** startedAt is a performance.now() time just before speech was detected. */
   onUtterance: (wav: Blob, startedAt: number) => void;
@@ -50,8 +60,13 @@ export async function createListener(opts: {
     },
   });
 
+  let quick = false;
   const sync = async () => {
     try {
+      if (opts.isBusy() !== quick) {
+        quick = !quick;
+        vad.setOptions({ redemptionMs: quick ? 400 : VAD_TUNING.redemptionMs });
+      }
       const want = opts.shouldListen();
       if (want && !vad.listening) { await vad.start(); opts.onState("listening"); }
       else if (!want && vad.listening) { await vad.pause(); opts.onState("paused"); }

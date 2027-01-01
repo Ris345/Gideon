@@ -19,3 +19,6 @@ test("nobody on camera is rejected, and earlier talking does not count", () => {
   assert.equal(new LipHistory().during(0, 500).reason, "no face");
   assert.equal(record([0.01, 0.06, 0.01, 0.06]).during(5000, 6000).reason, "no face");
 });
+test("quiet talking with small lip movement still counts", () => {
+  assert.equal(record([0.01, 0.018, 0.024, 0.012, 0.025]).during(0, 500).talking, true);
+});

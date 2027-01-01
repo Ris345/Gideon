@@ -18,6 +18,8 @@ backend/.gideon-feedback.json
 backend/memory.json
 backend/.memory.jsonl
 backend/google-oauth.json
+k8s/base/google-oauth*.json
+k8s/base/gmail-credentials.json
 backend/google-oauth-desktop.json
 backend/.gmail-mcp/
 backend/.google-calendar-mcp/

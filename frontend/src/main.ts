@@ -1,6 +1,6 @@
 import "./config";
 import * as THREE from "three";
-import { createListener } from "./handsFree";
+import { createListener, isStopCommand } from "./handsFree";
 import { watchLips, type LipHistory } from "./lips";
 import { needsCamera } from "./visual";
 import { watchThumbs, type Thumb } from "./gestures";
@@ -529,18 +529,21 @@ async function run() {
     } catch {}
   }
 
+  function interrupt() {
+    stopSpeech(); // also aborts the request, which cancels the backend's work
+    turnActive = false;
+    turnSeq++;
+    rateableUntil = performance.now() + RATE_WINDOW_MS;
+    diag.ptt = "interrupted"; updateDiag();
+  }
+
   let pttPromise: Promise<Blob> | null = null;
   window.addEventListener("keydown", async (e) => {
     if (e.code === "Space" && !e.repeat) {
       e.preventDefault();
       // Space interrupts anything in flight (speaking OR mid-pipeline).
       if (turnActive) {
-        stopSpeech();
-        if (streamAbort) streamAbort.abort();
-        turnActive = false;
-        turnSeq++;
-        rateableUntil = performance.now() + RATE_WINDOW_MS;
-        diag.ptt = "interrupted"; updateDiag();
+        interrupt();
         return;
       }
       if (spaceHeld) return;
@@ -608,9 +611,12 @@ async function run() {
   // --- Hands-free listening (default on; "h" mutes it, Space still works) ---
   let handsFree = localStorage.getItem("gideon.handsFree") !== "off";
   let busyUntil = 0; // short gap after Gideon stops, so she doesn't hear her own tail
+  function isBusy(): boolean { return turnActive || speaking; }
   function shouldListen(): boolean {
     const now = performance.now();
-    if (turnActive || speaking) busyUntil = now + 300;
+    // While she's busy, keep listening for "stop", but only if the lip check can
+    // tell your voice from hers.
+    if (spaceHeld || (isBusy() && !lips)) busyUntil = now + 300;
     return handsFree && audioCtx.state === "running" && now >= busyUntil;
   }
   // Browsers may keep audio suspended until the first click or key press.
@@ -619,6 +625,18 @@ async function run() {
   window.addEventListener("keydown", unlockAudio);
   diag.mic = !handsFree ? "off (h)" : audioCtx.state === "running" ? "starting" : "click once to start";
   updateDiag();
+
+  async function checkForStop(wav: Blob) {
+    const seq = turnSeq;
+    const fd = new FormData();
+    fd.append("audio", wav, "clip.wav");
+    try {
+      const { text } = await (await fetch("/api/stt", { method: "POST", body: fd })).json() as { text?: string };
+      if (text && seq === turnSeq && isBusy() && isStopCommand(text)) interrupt();
+    } catch (err) {
+      console.warn("stop check failed:", err);
+    }
+  }
 
   // Only accept speech while the person on camera is moving their lips, so
   // background music or TV is ignored. Without a camera, any speech counts.
@@ -635,14 +653,20 @@ async function run() {
     audioContext: audioCtx,
     getStream: ensureMic,
     shouldListen,
+    isBusy,
     onState: (state) => { diag.mic = handsFree ? state : "off (h)"; updateDiag(); },
     onUtterance: (wav, startedAt) => {
       const verdict = lips?.during(startedAt, performance.now());
       if (verdict) {
         diag.lips = `${verdict.talking ? "you" : "ignored"}: ${verdict.reason} (${verdict.movement.toFixed(3)})`;
         updateDiag();
-        if (!verdict.talking) return;
+        if (!verdict.talking) {
+          diag.lastIgnored = `${new Date().toLocaleTimeString()} ${verdict.reason} (${verdict.movement.toFixed(3)})`;
+          updateDiag();
+          return;
+        }
       }
+      if (isBusy()) { void checkForStop(wav); return; }
       captureStart = performance.now();
       void runTurn(async () => wav);
     },

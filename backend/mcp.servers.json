@@ -4,7 +4,7 @@
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-memory"],
       "env": {
-        "MEMORY_FILE_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/.memory.jsonl"
+        "MEMORY_FILE_PATH": "${BACKEND_DIR}/.memory.jsonl"
       },
       "description": "Persistent knowledge graph. Gideon remembers facts across sessions. Storage lives at backend/.memory.jsonl (gitignored)."
     },
@@ -12,7 +12,7 @@
       "command": "npx",
       "args": [
         "-y", "@playwright/mcp@0.0.87",
-        "--user-data-dir", "/Users/rishavacharya/Desktop/repos/head-machine/backend/.chrome-profile"
+        "--user-data-dir", "${BACKEND_DIR}/.chrome-profile"
       ],
       "description": "Browser automation with a PERSISTENT Chrome profile at backend/.chrome-profile (gitignored). One-time setup: start the backend, let Gideon open any page so the profile is created, then open the headed Chromium window and (1) sign into YouTube, (2) install uBlock Origin from the Chrome Web Store. After that every session is logged-in + ad-blocked. First run also downloads ~200MB of Chromium."
     },
@@ -20,8 +20,8 @@
       "command": "npx",
       "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
       "env": {
-        "GMAIL_OAUTH_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth.json",
-        "GMAIL_CREDENTIALS_PATH": "/Users/rishavacharya/Desktop/repos/head-machine/backend/.gmail-mcp/credentials.json"
+        "GMAIL_OAUTH_PATH": "${BACKEND_DIR}/google-oauth.json",
+        "GMAIL_CREDENTIALS_PATH": "${BACKEND_DIR}/.gmail-mcp/credentials.json"
       },
       "description": "Read, search, compose, send Gmail. Handles OAuth automatically on first run."
     },
@@ -29,7 +29,7 @@
       "command": "npx",
       "args": ["-y", "@cocal/google-calendar-mcp@2.8.1"],
       "env": {
-        "GOOGLE_OAUTH_CREDENTIALS": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth-desktop.json"
+        "GOOGLE_OAUTH_CREDENTIALS": "${BACKEND_DIR}/google-oauth-desktop.json"
       },
       "description": "Read agenda, list events, create/update/delete events. Needs Desktop OAuth client (uses loopback redirect without path)."
     },
@@ -37,7 +37,7 @@
       "command": "npx",
       "args": ["-y", "google-workspace-mcp@2.4.0", "serve"],
       "env": {
-        "GOOGLE_OAUTH_CREDENTIALS": "/Users/rishavacharya/Desktop/repos/head-machine/backend/google-oauth-desktop.json"
+        "GOOGLE_OAUTH_CREDENTIALS": "${BACKEND_DIR}/google-oauth-desktop.json"
       },
       "description": "Google Workspace (Docs, Sheets, Slides, Forms). Requires `serve` subcommand to start as MCP — without it the binary prints help and exits with the cryptic 'Connection closed' error."
     },
@@ -96,7 +96,7 @@
     },
     "filesystem": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/rishavacharya/Documents"],
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/folder"],
       "description": "Read/write files in the given directory. Change the path to whatever you want to expose."
     },
     "github": {

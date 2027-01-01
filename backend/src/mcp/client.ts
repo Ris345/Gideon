@@ -70,13 +70,16 @@ export async function initMcp(): Promise<void> {
 }
 
 async function spawnServer(serverName: string, s: ServerConfig) {
+  // ${BACKEND_DIR} keeps mcp.servers.json portable; other names come from .env.
+  const expand = (v: string) => v.replace(/\$\{([A-Z0-9_]+)\}/gi, (_m, name) =>
+    name === "BACKEND_DIR" ? process.cwd() : process.env[name] ?? "");
   const expandedEnv: Record<string, string> = {};
   for (const [k, v] of Object.entries(s.env ?? {})) {
-    expandedEnv[k] = String(v).replace(/\$\{([A-Z0-9_]+)\}/gi, (_m, name) => process.env[name] ?? "");
+    expandedEnv[k] = expand(String(v));
   }
   const transport = new StdioClientTransport({
     command: s.command,
-    args: s.args ?? [],
+    args: (s.args ?? []).map(expand),
     env: { ...process.env, ...expandedEnv } as Record<string, string>,
     stderr: "pipe",
   });

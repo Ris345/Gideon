@@ -38,7 +38,7 @@ Cloudflare terminates TLS, so mic/camera/geolocation work (secure context).
 ## MCP differences vs. local
 
 `backend/mcp.servers.docker.json` is baked into the backend image as `mcp.servers.json`:
-- Paths rewritten from `/Users/rishavacharya/...` → `/app/backend/...`
+- Paths rewritten from `${BACKEND_DIR}/...` → `/app/backend/...`
 - Playwright runs with `--headless` (no X server inside container)
 - Everything else matches the host config
 

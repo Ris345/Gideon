@@ -7,7 +7,7 @@ const SAMPLE_MS = 100;
 const KEEP_MS = 60_000;
 const MIN_SAMPLES = 3;
 /** Lip-gap change, as a share of face height, that counts as talking. */
-const MIN_MOVEMENT = 0.02;
+const MIN_MOVEMENT = 0.012;
 
 export type LipVerdict = { talking: boolean; reason: "moving" | "still" | "no face"; movement: number };
 

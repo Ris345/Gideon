@@ -1,57 +1,165 @@
-# head-machine
+# Gideon
 
-A browser-based talking "hologram" head rendered as glowing cyan particles on
-black. Head mesh uses ARKit-style blendshapes; particles follow blendshape
-deformation. Webcam drives eye-tracking and off-axis camera projection.
+**A holographic AI head that lives in your browser. It listens, sees, talks back, and gets things done on your Mac.**
 
-Stack: Vite + TypeScript + Three.js (frontend), Node/Express (backend proxy).
-Brain: Claude Opus 4.7 via Anthropic API. Voice: OpenAI Whisper (STT) +
-`gpt-4o-mini-tts` (TTS). Lip-sync via client-side WebAudio analysis.
+Talk to it like a person: no wake button, no typing. Gideon hears you, thinks with Claude, answers out loud with lip-synced speech, and can text a friend, tidy your Chrome tabs, check your calendar or look at what you're holding. Inspired by the AI from *The Flash*.
 
-## Setup
+`TypeScript` · `three.js` · `Claude` · `OpenAI speech` · `MCP` · `MediaPipe` · `Silero VAD`
+
+> **Status:** working personal prototype, built for one user on macOS. See [Limitations](#limitations) before deploying it anywhere.
+
+## What it does
+
+- **Hands-free conversation.** Just talk. Local voice detection finds your speech, and a webcam lip-movement check filters out music, TV and people off camera. Say "stop" to interrupt.
+- **A face that speaks.** A particle head whose mouth follows the audio as it plays. Replies stream sentence by sentence, so it starts talking before it has finished thinking.
+- **Sight on request.** "What am I holding?" attaches a webcam frame. Other questions don't.
+- **Real actions.** macOS apps, volume, clipboard, files, Apple Music, iMessage, Contacts and Chrome tabs, plus Gmail, Calendar, Google Docs, GitHub and a browser through MCP.
+- **Learns what you like.** Hold a thumbs up or down to the camera. Recent ratings steer later replies through the prompt; no model is trained.
+- **Asks before it acts.** Sending, deleting, moving and copying are held until you say yes.
+- **Specialist sub-agents** for research, multi-step browsing and memory clean-up.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser (Vite + three.js)"]
+    Mic[Microphone] --> VAD[Voice detection<br/>Silero VAD]
+    Cam[Webcam] --> Lips[Lip check + thumbs<br/>MediaPipe]
+    VAD --> Gate{Lips moving?}
+    Lips --> Gate
+    Head[Particle head<br/>+ lip sync]
+  end
+
+  subgraph Backend["Backend (Express + TypeScript)"]
+    STT["/api/stt"]
+    Loop["/api/converse<br/>agent loop"]
+    Safety{Safety gate}
+    Agents[Sub-agents]
+  end
+
+  Gate -->|WAV| STT
+  STT <--> Whisper[OpenAI Whisper]
+  STT -->|text, via browser| Loop
+  Loop <--> Claude[Claude Haiku 4.5]
+  Loop --> Safety
+  Safety --> Local[macOS + Chrome tools]
+  Safety --> MCP[MCP servers<br/>Gmail, Calendar, Docs,<br/>GitHub, memory, browser]
+  Loop --> Agents
+  Agents --> MCP
+  Loop --> TTS[OpenAI TTS]
+  TTS -->|MP3 per sentence| Head
+```
+
+### One turn, start to finish
+
+1. **Hear.** The browser detects speech and waits for about a second of silence.
+2. **Check.** If the person on camera wasn't moving their lips, the clip is dropped and never leaves the page.
+3. **Transcribe.** The clip goes to Whisper.
+4. **Think.** Claude gets the text, recent history, your feedback and the available tools, and calls tools in a loop until it has an answer.
+5. **Speak.** Each finished sentence is synthesized and streamed back as a length-prefixed MP3 frame.
+6. **Animate.** The browser plays the frames back to back and drives the mouth from the live audio.
+
+### Design choices
+
+| Problem | Approach |
+|---|---|
+| Long replies feel slow | Stream speech one sentence at a time |
+| Background music triggers the mic | Require both a voice and moving lips |
+| A stray "yeah" could approve an email | "Yes" approves only the exact call that was held, once, within 2 minutes |
+| Sub-agents can't ask for permission | They are refused destructive tools outright |
+| Tool definitions dominate token cost | Prompt caching, images only when needed, 10-exchange history |
+| The model claims work it didn't do | Failed or held actions are annotated in the saved history |
+
+## Getting started
+
+**You need:** macOS, Node.js 22+, Chrome, Xcode Command Line Tools (`xcode-select --install`), and [Anthropic](https://platform.claude.com) and [OpenAI](https://platform.openai.com) API keys with credit.
 
 ```sh
-npm install
-npm run assets   # downloads facecap.glb + face_landmarker.task (not committed)
+git clone https://github.com/Ris345/Gideon.git
+cd Gideon
+npm install                            # also builds the macOS helper app
+cp backend/.env.example backend/.env   # then add your two API keys
+npm run dev                            # downloads models on first run
 ```
 
-`npm run assets` fetches the Face Cap head model (`facecap.glb`) and the
-MediaPipe FaceLandmarker task file into `frontend/public/models/`. Both are
-gitignored. Needed starting Phase 1.
+Open http://localhost:5173, allow the microphone, camera and location, click the page once, and say hello.
 
-Create `backend/.env` from `backend/.env.example` and fill in:
+Gideon calls its user "Ris". Change the name in `backend/src/persona.ts`, and its pronunciation in `backend/src/tts.ts`.
 
-```
-OPENAI_API_KEY=sk-...
-ANTHROPIC_API_KEY=sk-ant-...
-PORT=8787
-```
+### Optional integrations
 
-## Run
+- **Chrome tabs:** open `chrome://extensions`, turn on Developer mode, and load the `extension/` folder unpacked.
+- **Gmail, Calendar, Docs:** follow the Google Cloud steps in `backend/mcp.servers.json`.
+- **GitHub (read-only):** set `GITHUB_PERSONAL_ACCESS_TOKEN` in `backend/.env`.
 
-```sh
-npm run dev
-```
+Remove any server you don't use from `backend/mcp.servers.json`. Fewer tools means cheaper messages.
 
-- Frontend: http://localhost:5173
-- Backend:  http://localhost:8787 (health: `/api/health`)
+### Controls
 
-## Phase status
-
-- [x] Phase 0: scaffold — black canvas + `/api/health`.
-- [ ] Phase 1: Presence (particles, blendshapes, tracking, states).
-- [ ] Phase 2: Mouth (TTS + amplitude lip-sync).
-- [ ] Phase 3: Conversation (push-to-talk, Whisper, Claude, interruption).
+| Input | Action |
+|---|---|
+| Just talk | Send a message |
+| "Stop" | Interrupt (needs your face on camera) |
+| 👍 / 👎 to the camera | Rate the latest reply |
+| `Space` | Hold to talk; press during a reply to interrupt |
+| `h` | Hands-free on or off |
+| `v` | Sending webcam images on or off |
+| `s` / `p` / `t` | Silence / replay / speak typed text |
+| `r` | Clear conversation history |
 
 ## Privacy
 
-Webcam video never leaves the browser. Only transcribed text and TTS requests
-hit the backend. All credentials live in `backend/.env`, never in frontend
-code.
+| Data | Where it goes |
+|---|---|
+| Voice detection, lip check, gestures | Stay in the browser |
+| Speech that passes the lip check | OpenAI, for transcription |
+| Messages, history, location, tool results | Anthropic |
+| Webcam frame | Anthropic, only for visual questions |
+| Reply text | OpenAI, for speech |
+| History, ratings, memory | Local files, gitignored |
 
-## Model attribution
+With no camera, the lip check is off and any nearby speech may be transcribed. Press `h` to mute.
 
-The head model is `facecap.glb` by **Face Cap / Bannaflak**
-(https://www.bannaflak.com/face-cap). Attribution-only, no explicit license.
-This is a prototype; swap the model (via `frontend/src/scene/head.ts`) before
-any public distribution.
+## Development
+
+```sh
+npm test                         # safety gate, feedback, lip check, stop, caching
+npm --workspace backend run eval # scored conversations; uses API credit
+```
+
+```
+frontend/src/   main.ts (scene, audio, turns) · handsFree.ts · lips.ts · gestures.ts
+backend/src/    routes/ · tools/ · agents/ · mcp/ · safety.ts · feedback.ts · promptCache.ts
+extension/      Chrome tab bridge
+scripts/        asset download and macOS helper build
+docker/, k8s/   container deployment
+```
+
+[CLAUDE.md](CLAUDE.md) has deeper notes. See [docker/](docker/README.md) and [k8s/](k8s/README.md) for containers; macOS tools don't work there.
+
+## Limitations
+
+- **There is no login.** Don't expose it publicly without putting authentication in front: anyone with the URL could spend your API credit and reach connected accounts. The Docker and Kubernetes setups include a Cloudflare tunnel.
+- It serves one user, with one shared conversation.
+- The lip check confirms that *someone on camera* is talking, not *who*.
+- The safety gate classifies tools by name. It can't judge every click the browser agent makes on a website.
+
+## Roadmap
+
+- [ ] Login for remote access
+- [ ] Morning briefing from calendar, email and weather
+- [ ] Spoken reminders and timers
+- [ ] "Hey Gideon" wake word and voice recognition
+- [ ] Head that follows you and shows expressions
+- [ ] Lasting preferences learned from ratings
+- [ ] Faster, on-device "stop"
+
+## License
+
+[MIT](LICENSE) for the code in this repo. The head model and other downloaded assets keep their own terms.
+
+## Credits
+
+- Head model: `facecap.glb` by [Face Cap / Bannaflak](https://www.bannaflak.com/face-cap). It has no explicit license, so it is downloaded at setup, not included here. Replace it before distributing the app.
+- [MediaPipe](https://github.com/google-ai-edge/mediapipe) for face and gesture tracking, [Silero VAD](https://github.com/snakers4/silero-vad) through [vad-web](https://github.com/ricky0123/vad) for speech detection.
+- Gideon is a character from DC's *The Flash*. This is an unaffiliated fan project.
