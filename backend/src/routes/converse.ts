@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { anthropic } from "../clients/anthropic.js";
 import { synthesizeSentence } from "../tts.js";
 import { appendTurn, getHistory, type Turn } from "../conversation.js";
+import { cachedMessages, cachedSystem } from "../promptCache.js";
 import { recordLlm, recordTts } from "../usage.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
@@ -84,7 +85,7 @@ export async function converse(req: Request, res: Response) {
 
     appendTurn("user", text);
     const gate = safetyGate.beginTurn(text);
-    const basePrompt = SYSTEM_PROMPT + feedbackPrompt() + gate.prompt;
+    const turnPrompt = feedbackPrompt() + gate.prompt;
     if (turnId) beginExchange(turnId, text);
 
     // Build initial messages, attaching the webcam frame to the current user turn.
@@ -112,19 +113,19 @@ export async function converse(req: Request, res: Response) {
     for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
       // Augment the system prompt with per-turn context the model benefits from
       // knowing without having to call a tool: the user's live geolocation.
-      const systemWithContext = userLocation
-        ? `${basePrompt}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
-        : basePrompt;
+      const turnContext = userLocation
+        ? `${turnPrompt}\n\nLive context:\n- The user is physically located at approximately latitude ${userLocation.lat.toFixed(4)}, longitude ${userLocation.lng.toFixed(4)} (shared from their browser). Use this when answering 'where am I', 'what's near me', 'the weather here', or any other location-aware question. The user has not necessarily told you the city name — infer it from the coordinates if helpful.`
+        : turnPrompt;
 
       const stream = anthropic().messages.stream({
         model: config.claudeModel,
         // Agentic turns can issue many tool calls; give enough room to think,
         // call, iterate, and still produce a spoken reply. Haiku is cheap.
         max_tokens: 2000,
-        system: systemWithContext,
+        system: cachedSystem(SYSTEM_PROMPT, turnContext),
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         tools: getAllTools() as any,
-        messages,
+        messages: cachedMessages(messages),
       });
 
       stream.on("text", (delta: string) => {
@@ -141,7 +142,7 @@ export async function converse(req: Request, res: Response) {
       const finalMsg = await stream.finalMessage();
 
       // Record token cost per inner call.
-      if (finalMsg.usage) recordLlm(finalMsg.usage.input_tokens, finalMsg.usage.output_tokens);
+      if (finalMsg.usage) recordLlm(config.claudeModel, finalMsg.usage);
 
       // If Claude asked for tools, run them and loop. Otherwise we're done.
       if (finalMsg.stop_reason !== "tool_use") break;

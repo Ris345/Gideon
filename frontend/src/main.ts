@@ -2,6 +2,7 @@ import "./config";
 import * as THREE from "three";
 import { createListener } from "./handsFree";
 import { watchLips, type LipHistory } from "./lips";
+import { needsCamera } from "./visual";
 import { watchThumbs, type Thumb } from "./gestures";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -252,7 +253,7 @@ async function run() {
     streamedSources = [];
     if (audioCtx.state === "suspended") await audioCtx.resume();
 
-    const image = visionEnabled ? grabFrameBase64() : null;
+    const image = visionEnabled && needsCamera(text) ? grabFrameBase64() : null;
     diag.sentImage = image ? `${Math.round(image.length / 1024)} KB` : "no";
     updateDiag();
 
@@ -523,7 +524,7 @@ async function run() {
 
     try {
       const u = await (await fetch("/api/usage")).json();
-      diag.cost = `$${u.totalCost} · ${u.turns}t · in ${u.llm.inputTokens} out ${u.llm.outputTokens}`;
+      diag.cost = `$${u.totalCost} · ${u.turns}t · in ${u.llm.inputTokens} (${u.llm.cachedTokens} cached) out ${u.llm.outputTokens}`;
       updateDiag();
     } catch {}
   }

@@ -11,6 +11,7 @@
 import { anthropic } from "../clients/anthropic.js";
 import { isMcpTool, callMcpTool } from "../mcp/client.js";
 import { classifyTool } from "../safety.js";
+import { cachedMessages, cachedSystem } from "../promptCache.js";
 import { recordLlm } from "../usage.js";
 import { narrate, narrateForced } from "./narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
@@ -69,13 +70,13 @@ export async function runAgent(
     const res = await anthropic().messages.create({
       model: spec.model,
       max_tokens: 2000,
-      system: spec.systemPrompt,
+      system: cachedSystem(spec.systemPrompt),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       tools: tools as any,
-      messages,
+      messages: cachedMessages(messages),
     });
 
-    if (res.usage) recordLlm(res.usage.input_tokens, res.usage.output_tokens);
+    if (res.usage) recordLlm(spec.model, res.usage);
 
     if (res.stop_reason !== "tool_use") {
       const text = res.content

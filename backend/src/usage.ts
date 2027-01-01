@@ -7,7 +7,7 @@
 
 interface Totals {
   turns: number;
-  llm: { inputTokens: number; outputTokens: number; cost: number };
+  llm: { inputTokens: number; cachedTokens: number; outputTokens: number; cost: number };
   tts: { chars: number; cost: number };
   stt: { seconds: number; cost: number };
 }
@@ -24,15 +24,30 @@ const PRICES = {
 
 const totals: Totals = {
   turns: 0,
-  llm: { inputTokens: 0, outputTokens: 0, cost: 0 },
+  llm: { inputTokens: 0, cachedTokens: 0, outputTokens: 0, cost: 0 },
   tts: { chars: 0, cost: 0 },
   stt: { seconds: 0, cost: 0 },
 };
 
-export function recordLlm(inputTokens: number, outputTokens: number) {
-  totals.llm.inputTokens += inputTokens;
-  totals.llm.outputTokens += outputTokens;
-  totals.llm.cost += inputTokens * PRICES.llmInput + outputTokens * PRICES.llmOutput;
+interface LlmUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+}
+
+export function recordLlm(model: string, u: LlmUsage) {
+  const read = u.cache_read_input_tokens ?? 0;
+  const write = u.cache_creation_input_tokens ?? 0;
+  const rate = model.includes("sonnet") ? 3 : 1; // Sonnet is 3x Haiku, in and out
+  const cost = rate * (
+    (u.input_tokens + write * 1.25 + read * 0.1) * PRICES.llmInput + u.output_tokens * PRICES.llmOutput
+  );
+  totals.llm.inputTokens += u.input_tokens + write + read;
+  totals.llm.cachedTokens += read;
+  totals.llm.outputTokens += u.output_tokens;
+  totals.llm.cost += cost;
+  console.log(`[tokens] ${model}: in ${u.input_tokens} · cache write ${write} · cache read ${read} · out ${u.output_tokens} · $${cost.toFixed(4)}`);
   totals.turns++;
 }
 

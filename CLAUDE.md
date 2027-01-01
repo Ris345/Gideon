@@ -60,7 +60,7 @@ backend/
     server.ts                # Express + route mounting + initMcp() on boot
     config.ts                # env + model IDs (claudeModel, ttsVoice, etc.)
     persona.ts               # Gideon's system prompt — the whole personality
-    conversation.ts          # rolling 20-turn history, persisted to .gideon-history.json
+    conversation.ts          # rolling 10-turn history, persisted to .gideon-history.json
     context.ts               # per-turn user context (geolocation) for tools
     feedback.ts              # thumbs up/down store + system-prompt section
     usage.ts                 # running token/char/second cost ledger
@@ -120,12 +120,13 @@ frontend/
 
 ## Conversation model
 
-- **History**: in-memory ring buffer (`conversation.ts`), capped at 20 turn-pairs, persisted to `backend/.gideon-history.json` after every turn. Survives restart. Press **r** in browser to wipe.
+- **History**: in-memory ring buffer (`conversation.ts`), capped at 10 turn-pairs, persisted to `backend/.gideon-history.json` after every turn. Survives restart. Press **r** in browser to wipe.
 - **Persona**: all in `backend/src/persona.ts`. One string. Edit to taste — no restart needed if backend was running (tsx watch picks it up).
 - **User context**: geolocation sent per request, injected into system prompt dynamically. Vision frame (if enabled) attaches only to the current user turn, never persisted.
 - **Feedback**: hold a thumbs up/down to the webcam for ~0.6 s while Gideon is talking or within 60 s after. Head flashes green/red. Recognition is local and works even with vision (`v`) off. Ratings persist to `backend/.gideon-feedback.json` (last 200); the latest 5 of each go into the system prompt. In-context steering, not training. `r` does not clear them. A thumbs up never counts as a SAFETY_HOLD confirmation.
 - **Safety gate** (`safety.ts`): destructive calls are always held first. A short "yes" on the next turn (within 2 min) approves only that exact call, once. Sub-agents can never run destructive tools.
 - **Hands-free**: the mic is ignored while Gideon is thinking or speaking, so interrupt with Space. Speech is sent to Whisper only if the person on camera was moving their lips (HUD `lips` shows the measured value; tune `MIN_MOVEMENT` in `lips.ts`). Without a camera, all nearby speech is sent. Space bypasses the check.
+- **Token savings**: tools + persona are prompt-cached (`promptCache.ts`), so keep per-turn text out of `SYSTEM_PROMPT`. Webcam frames are sent only for visual questions (`frontend/src/visual.ts`). The backend logs a `[tokens]` line per LLM call.
 - **Cost accounting**: `backend/src/usage.ts` tracks LLM tokens, TTS chars, STT seconds with USD estimates. `GET /api/usage` returns current totals. HUD shows after each turn.
 
 ## Tool system

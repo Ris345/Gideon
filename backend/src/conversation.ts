@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 export type Role = "user" | "assistant";
 export interface Turn { role: Role; content: string }
 
-const MAX_TURNS = 20;           // user/assistant pairs
+const MAX_TURNS = 10;           // user/assistant pairs
 const MAX_CHARS_PER_TURN = 4000;
 const STORE_PATH = resolve(process.cwd(), ".gideon-history.json");
 
