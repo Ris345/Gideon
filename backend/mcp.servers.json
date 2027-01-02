@@ -10,6 +10,11 @@
     },
     "playwright": {
       "command": "npx",
+      "includeTools": [
+        "browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_find", "browser_click",
+        "browser_type", "browser_press_key", "browser_select_option", "browser_fill_form", "browser_tabs",
+        "browser_wait_for", "browser_close"
+      ],
       "args": [
         "-y", "@playwright/mcp@0.0.87",
         "--user-data-dir", "${BACKEND_DIR}/.chrome-profile"
@@ -18,6 +23,10 @@
     },
     "gmail": {
       "command": "npx",
+      "includeTools": [
+        "search_emails", "read_email", "send_email", "draft_email", "modify_email",
+        "delete_email", "batch_modify_emails", "batch_delete_emails", "list_email_labels", "download_attachment"
+      ],
       "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp@1.1.11"],
       "env": {
         "GMAIL_OAUTH_PATH": "${BACKEND_DIR}/google-oauth.json",
@@ -27,6 +36,10 @@
     },
     "calendar": {
       "command": "npx",
+      "includeTools": [
+        "list-calendars", "list-events", "search-events", "create-event", "update-event",
+        "delete-event", "get-freebusy", "respond-to-event"
+      ],
       "args": ["-y", "@cocal/google-calendar-mcp@2.8.1"],
       "env": {
         "GOOGLE_OAUTH_CREDENTIALS": "${BACKEND_DIR}/google-oauth-desktop.json"
@@ -35,6 +48,11 @@
     },
     "workspace_docs": {
       "command": "npx",
+      "includeTools": [
+        "searchDrive", "listRecentFiles", "searchGoogleDocs", "readGoogleDoc", "createDocument",
+        "appendToGoogleDoc", "getShareableLink", "listGoogleSheets", "readSpreadsheet", "appendSpreadsheetRows",
+        "readPresentation"
+      ],
       "args": ["-y", "google-workspace-mcp@2.4.0", "serve"],
       "env": {
         "GOOGLE_OAUTH_CREDENTIALS": "${BACKEND_DIR}/google-oauth-desktop.json"
