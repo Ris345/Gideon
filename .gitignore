@@ -15,6 +15,7 @@ frontend/public/vad/
 
 backend/.gideon-history.json
 backend/.gideon-feedback.json
+backend/.gideon-usage.json
 backend/memory.json
 backend/.memory.jsonl
 backend/google-oauth.json

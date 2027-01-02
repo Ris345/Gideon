@@ -12,7 +12,7 @@ import { anthropic } from "../clients/anthropic.js";
 import { isMcpTool, callMcpTool } from "../mcp/client.js";
 import { classifyTool } from "../safety.js";
 import { cachedMessages, cachedSystem } from "../promptCache.js";
-import { recordLlm } from "../usage.js";
+import { budget, recordLlm } from "../usage.js";
 import { narrate, narrateForced } from "./narration.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 
@@ -66,6 +66,8 @@ export async function runAgent(
       console.warn(`[agent:${spec.role}] ${msg}`);
       return msg;
     }
+
+    if (budget().over) return `Sub-agent "${spec.role}" stopped: today's spending limit was reached before it finished.`;
 
     const res = await anthropic().messages.create({
       model: spec.model,

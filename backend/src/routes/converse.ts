@@ -4,7 +4,8 @@ import { anthropic } from "../clients/anthropic.js";
 import { synthesizeSentence } from "../tts.js";
 import { appendTurn, getHistory } from "../conversation.js";
 import { buildTurnMessages, cachedMessages, cachedSystem } from "../promptCache.js";
-import { recordLlm, recordTts } from "../usage.js";
+import { budget, recordLlm, recordTts, takeBudgetWarning } from "../usage.js";
+import { instantReply } from "../instant.js";
 import { SYSTEM_PROMPT } from "../persona.js";
 import { getAllTools, runTool } from "../tools/index.js";
 import { setUserContext } from "../context.js";
@@ -50,8 +51,9 @@ export async function converse(req: Request, res: Response) {
   res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Cache-Control", "no-store");
   const strategy = chooseStrategy(text);
-  res.setHeader("X-Gideon-Method", strategy.method);
-  console.log(`[strategy] ${strategy.method}`);
+  const instant = await instantReply(text, runTool);
+  res.setHeader("X-Gideon-Method", instant ? "instant" : strategy.method);
+  console.log(`[strategy] ${instant ? "instant (no Claude call)" : strategy.method}`);
   res.flushHeaders?.();
 
   // ---- Sentence buffer shared across inner LLM calls (tool loop iterations) ----
@@ -97,7 +99,7 @@ export async function converse(req: Request, res: Response) {
     const gate = safetyGate.beginTurn(text);
     const turnPrompt = feedbackPrompt() + strategy.prompt + gate.prompt;
     // Planning is silent, so say something while it happens.
-    if (strategy.method === "plan") pending.push(emit("Let me work that out, Ris."));
+    if (strategy.method === "plan" && !instant && !budget().over) pending.push(emit("Let me work that out, Ris."));
     if (turnId) beginExchange(turnId, text);
 
     // Per-turn context travels with the current message, not the system prompt,
@@ -119,7 +121,14 @@ export async function converse(req: Request, res: Response) {
     const unresolvedIssues: string[] = [];
     const MAX_ITERATIONS = 15; // agentic browser tasks easily need 8-10 tool calls
 
-    for (let iter = 0; iter < MAX_ITERATIONS && !cancelled; iter++) {
+    if (instant) sentenceBuf = fullReply = instant;
+
+    for (let iter = 0; !instant && iter < MAX_ITERATIONS && !cancelled; iter++) {
+      if (budget().over) {
+        console.warn(`[budget] daily limit of $${budget().limit} reached; not calling Claude`);
+        sentenceBuf += `${sentenceBuf ? " " : ""}I've reached today's spending limit, Ris, so I'm limited to simple things like the time, volume and opening apps until tomorrow.`;
+        break;
+      }
       const stream = anthropic().messages.stream({
         model: config.claudeModel,
         // Agentic turns can issue many tool calls; give enough room to think,
@@ -215,6 +224,8 @@ export async function converse(req: Request, res: Response) {
     // Tail sentence (no trailing punctuation).
     const tail = sentenceBuf.trim();
     if (tail) pending.push(emit(tail));
+    const warning = takeBudgetWarning();
+    if (warning) pending.push(emit(warning));
 
     await Promise.all(pending);
 
@@ -237,7 +248,16 @@ export async function converse(req: Request, res: Response) {
   } catch (err) {
     console.error("[converse]", err);
     if (!res.headersSent) res.status(500).json({ error: (err as Error).message });
-    else res.end();
+    else {
+      // Say what went wrong instead of going silent.
+      const outOfCredit = /credit balance is too low/i.test((err as Error).message);
+      await emit(outOfCredit
+        ? "I'm out of Anthropic credit, Ris. Top it up and I'll be back."
+        : "Something went wrong on my end, Ris. The details are in the backend log.",
+      ).catch((e) => console.error("[converse] could not speak the error:", (e as Error).message));
+      if (!cancelled) res.write(endFrame);
+      res.end();
+    }
   } finally {
     setNarrator(null);
   }

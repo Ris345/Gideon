@@ -504,6 +504,11 @@ async function run() {
     diag.ptt = "transcribing"; updateDiag();
     const sttT = performance.now();
     const sttRes = await fetch("/api/stt", { method: "POST", body: fd });
+    if (sttRes.status === 429) {
+      const { error } = await sttRes.json() as { error: string };
+      speechSynthesis.speak(new SpeechSynthesisUtterance(error)); // the browser's own voice is free
+      throw new Error(error);
+    }
     if (!sttRes.ok) throw new Error(`stt http ${sttRes.status}`);
     const { text } = await sttRes.json() as { text: string };
     const sttMs = Math.round(performance.now() - sttT);
@@ -527,6 +532,8 @@ async function run() {
 
     try {
       const u = await (await fetch("/api/usage")).json();
+      diag.today = `$${u.today.spent.toFixed(3)} of $${u.today.limit.toFixed(2)}`;
+      diag.speech = `$${u.speechToday.spent.toFixed(3)} of $${u.speechToday.limit.toFixed(2)}`;
       diag.cost = `$${u.totalCost} · ${u.turns}t · in ${u.llm.inputTokens} (${u.llm.cachedTokens} cached) out ${u.llm.outputTokens}`;
       updateDiag();
     } catch {}

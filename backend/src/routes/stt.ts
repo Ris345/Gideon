@@ -2,11 +2,13 @@ import type { Request, Response } from "express";
 import { toFile } from "openai/uploads";
 import { config } from "../config.js";
 import { openai } from "../clients/openai.js";
-import { recordStt } from "../usage.js";
+import { recordStt, SPEECH_LIMIT_MESSAGE, speechBudget } from "../usage.js";
 
 export async function stt(req: Request, res: Response) {
   const file = (req as Request & { file?: Express.Multer.File }).file;
   if (!file) { res.status(400).json({ error: "audio file required (field: audio)" }); return; }
+  // No transcription means no voice turns, so this stops speech spending as a whole.
+  if (speechBudget().over) { res.status(429).json({ error: SPEECH_LIMIT_MESSAGE }); return; }
   // Guard against super-short / empty clips that Whisper can't decode.
   if (file.buffer.length < 2000) {
     res.setHeader("X-STT-Skipped", "too-short");

@@ -10,6 +10,7 @@ frontend/public/mediapipe
 frontend/public/vad
 backend/.gideon-history.json
 backend/.gideon-feedback.json
+backend/.gideon-usage.json
 backend/.memory.jsonl
 backend/.gmail-mcp
 backend/.google-calendar-mcp

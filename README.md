@@ -97,6 +97,10 @@ Gideon calls its user "Ris". Change the name in `backend/src/persona.ts`, and it
 
 Remove any server you don't use from `backend/mcp.servers.json`. Fewer tools means cheaper messages.
 
+### Spending
+
+Gideon stops calling Claude after **$0.50 a day** and warns you at 80%. Change it with `GIDEON_DAILY_LIMIT_USD` in `backend/.env`. The time, date, volume, Apple Music and opening common apps are handled without Claude and keep working past the limit. OpenAI speech has its own cap of **$0.25 a day** (`GIDEON_SPEECH_LIMIT_USD`); past it, Gideon stops listening until tomorrow. Costs are estimates, so set limits in the Anthropic and OpenAI consoles too.
+
 ### Controls
 
 | Input | Action |

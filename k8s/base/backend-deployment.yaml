@@ -25,6 +25,8 @@ spec:
               value: "8787"
             - name: GIDEON_FEEDBACK_PATH
               value: /app/backend/data/.gideon-feedback.json
+            - name: GIDEON_USAGE_PATH
+              value: /app/backend/data/.gideon-usage.json
           volumeMounts:
             - name: state
               mountPath: /app/backend/data

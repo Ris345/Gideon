@@ -8,6 +8,7 @@ services:
     environment:
       PORT: 8787
       GIDEON_FEEDBACK_PATH: /app/backend/data/.gideon-feedback.json
+      GIDEON_USAGE_PATH: /app/backend/data/.gideon-usage.json
     volumes:
       - gideon-state:/app/backend/data
       - ./backend/google-oauth.json:/app/backend/google-oauth.json:ro

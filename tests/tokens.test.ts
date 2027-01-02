@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildTurnMessages, cachedMessages, cachedSystem } from "../backend/src/promptCache.ts";
-import { recordLlm, snapshot } from "../backend/src/usage.ts";
 import { needsCamera } from "../frontend/src/visual.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+process.env.GIDEON_USAGE_PATH = join(mkdtempSync(join(tmpdir(), "tok-")), "usage.json");
+const { recordLlm, snapshot } = await import("../backend/src/usage.ts");
 
 // What the API caches on: the content, ignoring the markers themselves.
 const plain = (m: { role: string; content: unknown }) => JSON.stringify({

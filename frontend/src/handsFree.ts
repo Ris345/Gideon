@@ -3,6 +3,9 @@
  * utterance as a WAV. Detection (Silero VAD) runs in the browser; audio only
  * leaves the page once someone has actually spoken.
  */
+/** Long background noise must not turn into a long, billed transcription. */
+const MAX_CLIP_SAMPLES = 60 * 16_000;
+
 export const VAD_TUNING = {
   positiveSpeechThreshold: 0.35, // sensitive: the lip check filters out music
   negativeSpeechThreshold: 0.25,
@@ -55,7 +58,7 @@ export async function createListener(opts: {
     onSpeechEnd: (audio) => {
       opts.onState("listening");
       if (opts.shouldListen()) {
-        opts.onUtterance(new Blob([utils.encodeWAV(audio, 1, 16000, 1, 16)], { type: "audio/wav" }), startedAt);
+        opts.onUtterance(new Blob([utils.encodeWAV(audio.slice(0, MAX_CLIP_SAMPLES), 1, 16000, 1, 16)], { type: "audio/wav" }), startedAt);
       }
     },
   });
